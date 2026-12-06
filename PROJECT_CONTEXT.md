@@ -2,8 +2,9 @@
 
 > File lưu ngữ cảnh để phiên làm việc sau tiếp tục ĐÚNG vị trí đang dừng.
 > KHÔNG chứa token/mật khẩu (các bí mật nằm ở `.env`, đã .gitignore).
-> Cập nhật lần cuối: tích hợp Checklist vào ĐÚNG form Dashboard "Kiểm thử bảo mật SAU ĐĂNG NHẬP"
-> (tab Trinh sát & Bảo mật) + hoàn tác phần Checklist đặt nhầm ở trang Dự án.
+> Cập nhật lần cuối: sửa xss_reflected (dalfox --url) + known_vulns (nuclei tags scoped)
+> + chuyển pipeline sang MCP (KaliMCPClient) + rebuild RAG 555 CVE
+> + verify_cves() xác minh CVE từ RAG trên mục tiêu thật qua nuclei/MCP Kali.
 
 ## 1. Mục tiêu & yêu cầu tổng thể
 - Hệ thống Django + AI Agent + công cụ Kali Linux để kiểm thử bảo mật web theo **checklist OWASP**, trong lab được phép (DVWA, OWASP Juice Shop).
@@ -53,11 +54,20 @@ Bốn trạng thái mỗi mục: **DETECTED / NOT_DETECTED / INSUFFICIENT_EVIDEN
 - `analyzer/templates/dashboard.html` — bảng Checklist 4 trạng thái (`sec_report.checklist` + `sec_report.summary`) render ngay DƯỚI form "Kiểm thử bảo mật SAU ĐĂNG NHẬP"; CSS `.chk-*` tô màu theo trạng thái.
 - `core/settings.py` — `KALI_URL`, `KALI_API_TOKEN`, `KALI_LAB_HOST`, `KALI_LAB_MAP` (đều từ env; default trung tính, đã bỏ IP cũ 192.168.56.x).
 - `analyzer/agent_runner.py` — `FunctionalAgent.run_auth_security()` (đăng nhập + điều hướng + lấy cookie); `cookies_to_header()`.
-- `analyzer/kali/orchestrator.py` — pipeline/agent cũ (dùng chung crawl/`_to...`/`_alive`). `analyzer/analysis.py` — RAG CVE (đối chiếu, chống bịa).
+- `analyzer/kali/orchestrator.py` — pipeline/agent cũ (dùng chung crawl/`_to...`/`_alive`). `analyzer/analysis.py` — RAG CVE (đối chiếu, chống bịa) + `verify_cves()` (nuclei -id qua Kali xác minh CVE thật) + `match_cves_for_scan()` (nay nhận kali_client → gọi verify).
 - Script kiểm chứng (scratch, NGOÀI repo tại `D:\_rp\`): `real_one.py <item_id>` chạy 1 mục thật; `real_sqli_check.py`, `real_xss_check.py`, `dryrun_checklist.py`, `integration_checklist.py`.
 
 ## 5. Đã hoàn thành
-- **TÍCH HỢP Checklist vào form Dashboard "Kiểm thử bảo mật SAU ĐĂNG NHẬP"** (`_auth_agent_scan`): tái dùng sqlmap/dalfox (chạy TRONG `run_checklist`, không trùng lặp), giữ nguyên login/điều hướng/giao tiếp Kali MCP + fallback offline. Bảng checklist render ngay dưới form. **116/116 unit test pass**, `manage.py check` sạch.
+- **TÍCH HỢP Checklist vào form Dashboard "Kiểm thử bảo mật SAU ĐĂNG NHẬP"** (`_auth_agent_scan`): tái dùng sqlmap/dalfox (chạy TRONG `run_checklist`, không trùng lặp), giữ nguyên login/điều hướng/giao tiếp Kali MCP + fallback offline. Bảng checklist render ngay dưới form. **105 unit test pass** (trừ KaliServerGuard cần Flask trên Kali), `manage.py check` sạch.
+- **EXECUTION_ERROR cho MỌI interpret_* (sửa triệt để):**
+  - `interpret_severity` (sqlmap/dalfox/nuclei full/nikto): nay kiểm `timed_out` → ERROR; `ok=False` + raw rỗng → ERROR; chỉ tool chạy xong mới kết luận NOT_DETECTED.
+  - `dalfox.py`: truyền `timed_out` từ `client.run` (trước đây bị mất cờ → che timeout).
+  - `interpret_commix` và `interpret_nuclei_tpl` đã xử lý từ trước.
+  - **7 regression test mới:** `test_severity_timeout_*`, `test_severity_crash_*`, `test_nikto_timeout_*`, `test_nuclei_tpl_timeout_*`.
+- **nuclei known_vulns (kali_base) cải thiện:**
+  - Nay truyền cookie phiên → quét endpoint gated (vùng đã đăng nhập).
+  - Quét THÊM param_urls (ngoài scan_url gốc) → tăng khả năng phủ template CVE.
+  - Kết quả ghép từ nhiều URL (finding + raw), loại trùng.
 - **Kiểm chứng THẬT từng mục trên DVWA (qua `_auth_agent_scan`, chạy 1 mục/lần, URL trang phù hợp):**
   - `sqli` (sqlmap) **DETECTED** · `xss_reflected` (dalfox, có POC) **DETECTED** · `missing_headers` (**nuclei scoped**) **DETECTED** · `server_misconfig` (nikto) **DETECTED** · `cookie_flags` (**nuclei scoped**) **DETECTED** (`cookies-without-secure`) · `cmd_injection` (**commix + curl-probe trên Kali**) **DETECTED** · `known_vulns` (nuclei full) **NOT_DETECTED** (chạy xong, không khớp template ≥low — ĐÚNG bản chất, KHÔNG bịa DETECTED).
   - **CẢ 7 MỤC đều thực thi qua Kali MCP (`client.run`→Kali `/api/command`), KHÔNG dùng module quét nội bộ.** SecurityTestEngine chỉ còn phục vụ tab Trinh sát thụ động.
@@ -87,19 +97,37 @@ Bốn trạng thái mỗi mục: **DETECTED / NOT_DETECTED / INSUFFICIENT_EVIDEN
   - (scan #111 = mock; #113 = XSS trước khi vá dalfox — bỏ qua)
 
 ## 6. Đang triển khai dở
-- **Command Injection (commix):** fix `--data` POST **đã xong** (checklist tự dò form → cấp `ip=…&Submit=Submit`), nhưng commix v4 `--batch` chạy quá chậm qua mạng lab → **timeout** → chưa ra DETECTED. Cần tăng tốc.
-- **cookie_flags / nuclei:** cách đo chưa phủ tốt (xem mục 7).
+- **verify_cves() — xác minh CVE từ RAG trên mục tiêu thật:**
+  - `analyzer/analysis.py::verify_cves(url, cve_ids, client, timeout)` gom CVE-ID thành 1 lệnh `nuclei -id cve1,cve2,...` qua MCP Kali → trả dict `{cve_id: {verified, evidence}}`.
+  - `match_cves_for_scan()` nay nhận thêm `kali_client` + `scan_url`; khi có → gọi `verify_cves` sau RAG matching → confidence=TOOL_VERIFIED (nuclei xác nhận) hoặc VERSION_INFERRED (chỉ suy từ phiên bản).
+  - `persist.py::save_orchestrator_result()` truyền Kali client xuống `match_cves_for_scan`.
+  - **Dữ liệu RAG:** 942 CVE (sau dedup) = 560 cũ + ~393 mới (2018–2026) từ NVD API v2.0.
+    Sản phẩm mới: Apache httpd 2.4.x (50), PHP 7.x/8.x (50), MySQL (40), MariaDB (30), nginx (15), WordPress (40), phpMyAdmin (30), OpenSSL (40), jQuery (9), Tomcat (40), Log4j (19), Node.js (30).
+    JSON mới: `cve_*_modern.json` trong `analyzer/knowledge_base/cve_data/`.
+  - 30/30 test pass, chưa commit.
 
 ## 7. Lỗi hiện tại — nguyên nhân — khắc phục
-1. **commix timeout (cmd_injection)** — đã truy ra 2 nguyên nhân & ĐÃ SỬA:
-   - (BUG) `KaliClient.run` KHÔNG gửi `timeout` xuống server Kali → server dùng `DEFAULT_TIMEOUT=300` → **mọi tool bị cắt ở 300s** (wrapper `TIMEOUT=600` vô nghĩa). → ĐÃ SỬA `analyzer/kali/client.py`: gửi `{"command","timeout"}` + HTTP đợi `timeout+30`.
-   - (PERF) DVWA exec chạy `ping -c 4 <ip>` ~3s/request → commix gửi nhiều payload → rất chậm. → ĐÃ SỬA `commix.py`: thêm cờ nhanh `--technique=c --skip-waf --skip-heuristics --skip-calc --skip-empty` (chỉ classic/results-based).
-   - KẾT LUẬN (đã thử timeout 600s honored + cờ nhanh classic): commix v4 VẪN vượt 600s → scan #121 NOT_DETECTED (raw rỗng do bị kill). Trên DVWA exec (`ping -c 4` ~3s/request) qua mạng lab → KHÔNG khả thi về thời gian. Các tool khác chấm đúng → KHÔNG phải lỗi logic.
-   - HƯỚNG XỬ LÝ (lần sau, chọn 1): (a) thêm check command-injection NHẸ (1 request benign: POST `ip=127.0.0.1;echo <marker>` rồi kiểm marker trong response) — nhanh & tin cậy; (b) commix `-p <field>` chỉ test param injectable; (c) chấp nhận là "giới hạn công cụ" trong lab này.
-   - CÒN LẠI: `interpret_commix` nên coi timeout/rc-lỗi là **EXECUTION_ERROR** thay vì NOT_DETECTED (chưa làm).
-2. **Timeout/lỗi tool bị chấm NOT_DETECTED (che lỗi):** `interpret_*` chỉ nhìn findings; khi tool rc≠0/raw rỗng vẫn ra NOT_DETECTED. KP: cho `run_tool`/wrapper trả cờ `timed_out`/`ok`, `interpret` map sang `EXECUTION_ERROR`.
-3. **cookie_flags = NOT_DETECTED (khoảng mờ):** engine GET kèm cookie sẵn → response không `Set-Cookie` để soi cờ. KP: với mục cookie_flags, fetch trang **không gửi cookie** (hoặc trang login cấp cookie mới) rồi soi `Set-Cookie`.
-4. **nuclei = NOT_DETECTED:** quét URL gốc (trước form), ít khớp template ≥low. KP: quét thêm trang sau đăng nhập / endpoint cụ thể; cân nhắc `-severity info` cho tech-detect (chỉ tham khảo).
+1. **commix timeout (cmd_injection)** — ĐÃ SỬA HOÀN TOÀN:
+   - commix v4 vẫn vượt timeout trên DVWA → **curl-probe fallback** (1 request benign `ip=…;echo <marker>`) xác nhận → **DETECTED**. commix timeout → EXECUTION_ERROR (không che lỗi).
+2. **Timeout/lỗi tool bị chấm NOT_DETECTED (che lỗi)** — ĐÃ SỬA:
+   - `interpret_severity` (sqlmap/dalfox/nuclei/nikto) nay kiểm tra `timed_out` → EXECUTION_ERROR; `ok=False` + raw rỗng → EXECUTION_ERROR. Tool chạy xong bình thường mới kết luận NOT_DETECTED.
+   - `dalfox.py` nay truyền `timed_out` từ `client.run` (trước đây bị mất cờ).
+   - `interpret_commix` và `interpret_nuclei_tpl` đã kiểm `timed_out` từ trước.
+   - 7 regression test mới đảm bảo mọi interpret_* đều KHÔNG che timeout/crash.
+3. **cookie_flags** — ĐÃ SỬA (từ trước): nuclei scoped trên trang cấp cookie → DETECTED.
+4. **nuclei known_vulns** — ĐÃ SỬA:
+   - Nay quét VỚI cookie phiên + scoped `-tags cve,exposure` (tránh toàn bộ template → timeout).
+   - Timeout riêng 180s (trước 360s × nhiều URL tuần tự → quá lâu).
+   - Chỉ quét base URL (headers/cookies đã có mục riêng; param_urls do tool riêng phủ).
+   - **DETECTED** trên DVWA (phpinfo-files exposure).
+5. **dalfox xss_reflected** — ĐÃ SỬA:
+   - dalfox v3.2 (Rust rewrite) yêu cầu `--url <URL>` flag thay vì positional.
+   - Cũ: `dalfox url 'URL' ...` → lỗi usage (rc=2, no output → EXECUTION_ERROR).
+   - Mới: `dalfox url --url 'URL' ...` → chạy đúng → **DETECTED** XSS trên DVWA.
+6. **MCP pipeline** — ĐÃ NỐI:
+   - `KaliMCPClient` thay `KaliClient` (MCP/SSE transport, `run_command` tool).
+   - Kali server: `mcp_server.py` (FastMCP 4.2.7) chạy 192.168.56.102:5000.
+   - RAG CVE store rebuilt: 942 CVE documents (40 JSON files, 953 records, 11 dedup). Thêm 12 file `cve_*_modern.json` (2018–2026) từ NVD API v2.0.
 
 ## 8. Quyết định kỹ thuật đã thống nhất
 - Checklist định nghĩa trong **Python module** + lưu kết quả bằng **model DB mới `ChecklistResult`** (giữ nguyên DB cũ, chỉ thêm bảng).
@@ -137,7 +165,7 @@ curl -s http://127.0.0.1:8000/api/kali-status/        # mong ok:true, auth_requi
 
 # (G) Test
 ./.venv/bin/python manage.py check
-./.venv/bin/python manage.py test analyzer            # 116 test
+./.venv/bin/python manage.py test analyzer            # 105 test (+ KaliServerGuard cần Flask)
 
 # (H) Chạy THẬT 1 mục checklist trên DVWA (script scratch ở D:\_rp, NGOÀI repo):
 #   item_id ∈ sqli|xss_reflected|cmd_injection|missing_headers|cookie_flags|known_vulns|server_misconfig
@@ -146,23 +174,26 @@ curl -s http://127.0.0.1:8000/api/kali-status/        # mong ok:true, auth_requi
 > Nếu WSL đổi IP (khác 172.28.245.115): cập nhật `KALI_LAB_MAP` (.env) và `KALI_ALLOWED_TARGETS` (Kali).
 
 ## 10. Việc tiếp theo (ưu tiên giảm dần)
-1. **Dứt điểm Command Injection:** tăng tốc commix (giới hạn `--technique`/`--level`) để xong trong timeout → kỳ vọng DETECTED trên DVWA exec.
-2. **Phân biệt EXECUTION_ERROR vs NOT_DETECTED** khi tool timeout/lỗi (sửa `run_tool`/`interpret_*`).
-3. **Cải thiện cookie_flags** (soi Set-Cookie lúc server cấp mới) và **nuclei** (quét vùng sau đăng nhập/endpoint).
-4. Chạy **luồng chuẩn đầy đủ qua Web UI** (project #20 → mode Checklist → AI tự chọn mục + tự crawl) để demo end-to-end, không qua script scratch.
+1. ~~Dứt điểm Command Injection~~ ✅ (curl-probe fallback + EXECUTION_ERROR cho timeout)
+2. ~~Phân biệt EXECUTION_ERROR vs NOT_DETECTED~~ ✅ (interpret_severity/commix/nuclei_tpl đều kiểm timed_out/ok)
+3. ~~Cải thiện cookie_flags & nuclei~~ ✅ (nuclei scoped + quét authenticated + multi-URL)
+4. Chạy **luồng chuẩn đầy đủ qua Web UI** để demo end-to-end (code đã sẵn sàng, chưa kiểm chứng browser).
 5. (Tuỳ chọn) Đồng bộ dữ liệu phiên bản dịch vụ → RAG CVE; dọn `cve_matcher.py` cũ (lỗi field) nếu còn dùng.
 
 ## 11. Vị trí mã nguồn đang làm việc
 - Trọng tâm: `analyzer/kali/checklist.py` (`run_checklist`, `_run_item`, `interpret_*`, `_post_form_data`) và `analyzer/views.py` (**`_auth_agent_scan`** — điểm tích hợp, `_checklist_to_findings`, `_checklist_summary_text`, `_to_kali_url`) + `analyzer/templates/dashboard.html` (bảng checklist).
-- Mục đang dở: nhánh `item.tool == "commix"` trong `_run_item` + `analyzer/kali/exploitation_frameworks/commix.py` (tốc độ/timeout).
-- Chấm điểm: `interpret_severity` / `interpret_commix` / `interpret_engine` (chỗ cần thêm `EXECUTION_ERROR`).
+- Các interpret_* đã hoàn chỉnh (tất cả kiểm timed_out/ok). `_run_item` kali_base (nuclei known_vulns) nay truyền cookie + scoped tags.
+- Pipeline dùng **KaliMCPClient** (MCP/SSE) thay KaliClient (REST). Kali server: `kali_vm/mcp_server.py`.
+- dalfox.py: dùng `--url` flag (v3.2 Rust). nuclei.py: thêm `tags`+`timeout` param.
+- `analyzer/analysis.py`: thêm `verify_cves()` (nuclei -id qua MCP) + `match_cves_for_scan()` nhận `kali_client`/`scan_url` để xác minh CVE thật trên target.
 
 ## 12. Tiến độ tích hợp AI Agent & chấm checklist (ghi chú chi tiết)
 - **AI Agent đăng nhập:** `FunctionalAgent.run_auth_security` (browser_tools/Playwright) → đăng nhập DVWA, đặt `security=low`, trả cookie phiên. Đã xác minh PASS, cookie dùng được cross-host (127.0.0.1 ↔ 172.28.245.115 cùng DVWA).
 - **AI chọn công cụ/mục:** `checklist.select_items(prompt)` gọi Ollama (JSON `{"items":[...]}`), lỗi/không rõ → chạy tất cả. Mỗi mục ánh xạ **cố định** 1 tool (sqli→sqlmap, xss→dalfox, cmd→commix+probe, **headers→nuclei**, **cookie→nuclei**, cve→nuclei, misconfig→nikto).
 - **Chuẩn hoá & truyền tham số xuống Kali:** `_run_item` dựng input theo `kind`:
   - `kali_param` (sqlmap/dalfox/commix): URL có tham số (từ `param_urls`) + cookie; commix thêm `--data` (dò form POST qua `_post_form_data`).
-  - `kali_base` (nuclei full/nikto): `scan_url` (đã `_to_kali_url`).
+  - `kali_base` nuclei (known_vulns): `scan_url` + `param_urls` (đã `_to_kali_url`) + cookie phiên → quét authenticated multi-URL.
+  - `kali_base` nikto (server_misconfig): `scan_url` (đã `_to_kali_url`), nikto không nhận cookie.
   - **`nuclei_headers`**: nuclei SCOPED `-id http-missing-security-headers,weak-hsts-detect,weak-csp-detect` trên `scan_url` + cookie phiên (`-H "Cookie:…"`), `-severity info,…`. Template khớp → DETECTED.
   - **`nuclei_cookies`**: trước tiên `_has_set_cookie(login_url)` (curl -i, KHÔNG cookie) — không có Set-Cookie → **INSUFFICIENT**; có thì nuclei SCOPED `-id cookies-without-secure,cookies-without-httponly,missing-cookie-samesite-strict` trên `login_url` (không cookie). Chốt: cookie_flags soi trên trang CẤP cookie, không hardcode login.php (lấy từ `context.login_url` = `_to_kali_url(login_url)` người dùng nhập).
   - (SecurityTestEngine KHÔNG còn dùng cho checklist — **chỉ giữ cho tab Trinh sát THỤ ĐỘNG**.)

@@ -73,6 +73,10 @@ NUCLEI_HEADER_IDS = "http-missing-security-headers,weak-hsts-detect,weak-csp-det
 NUCLEI_COOKIE_IDS = ("cookies-without-secure,cookies-without-httponly,"
                      "missing-cookie-samesite-strict")
 NUCLEI_TPL_SEVERITY = "info,low,medium,high,critical"   # template headers/cookie ở mức info
+# known_vulns: giới hạn nuclei theo tag CVE/exposure/misconfig (tránh quét toàn bộ ->
+# timeout); headers/cookies đã có mục riêng (nuclei_headers/nuclei_cookies).
+NUCLEI_KNOWN_TAGS = "cve,exposure"
+NUCLEI_KNOWN_TIMEOUT = 180    # giây — 1 lượt nuclei cho known_vulns
 COMMIX_TIMEOUT = 90    # bound cho commix ở cmd_injection: đo thực tế commix KHÔNG hội tụ
                        # trên DVWA exec (ping -c 4 ~3s/req) -> cho 1 lần thử rồi probe curl
                        # (trên Kali) đảm bảo kết quả; 90s để demo không quá lâu.
@@ -186,11 +190,23 @@ def _first_evidence(res, fallback=""):
 
 
 def interpret_severity(res):
-    """sqlmap / dalfox / nuclei / nikto: finding khác Info -> DETECTED."""
+    """sqlmap / dalfox / nuclei / nikto: finding khác Info -> DETECTED.
+
+    Phân biệt 3 trường hợp "không phát hiện":
+      - Tool timeout (timed_out) -> EXECUTION_ERROR (chưa kết luận được).
+      - Tool crash/lỗi (ok=False, raw rỗng, không finding) -> EXECUTION_ERROR.
+      - Tool chạy xong bình thường, không finding -> NOT_DETECTED (kết luận chính đáng).
+    """
     if res.get("error"):
         return ChecklistStatus.ERROR, str(res.get("error"))[:300]
+    if res.get("timed_out"):
+        return (ChecklistStatus.ERROR,
+                "Công cụ quá thời gian cho phép (timeout) — chưa đủ cơ sở kết luận.")
     if _has_real_finding(res):
         return ChecklistStatus.DETECTED, _first_evidence(res)
+    if not res.get("ok", True) and not (res.get("raw") or "").strip():
+        return (ChecklistStatus.ERROR,
+                "Công cụ kết thúc bất thường (không có output) — chưa đủ cơ sở kết luận.")
     return ChecklistStatus.NOT_DETECTED, "Công cụ chạy xong, không thấy dấu hiệu lỗ hổng."
 
 
@@ -532,7 +548,15 @@ def _run_item(reg, context, item):
                 res = reg.call("dalfox", url=first, urls=context.param_urls,
                                cookie=context.cookie)
         elif item.kind == "kali_base":
-            res = reg.call(item.tool, url=context.scan_url)
+            if item.tool == "nuclei":
+                # known_vulns: quét CHỈ base URL với tag scoped (cve,exposure) để
+                # tránh quét toàn bộ template → timeout. Headers/cookies đã có mục riêng.
+                res = reg.call("nuclei", url=context.scan_url,
+                               cookie=context.cookie,
+                               tags=NUCLEI_KNOWN_TAGS,
+                               timeout=NUCLEI_KNOWN_TIMEOUT)
+            else:
+                res = reg.call(item.tool, url=context.scan_url)
         else:  # engine_*
             res = _run_engine(item, context)
     except Exception as exc:  # noqa: BLE001

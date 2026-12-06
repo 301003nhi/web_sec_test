@@ -40,14 +40,17 @@ def register(reg, client):
             if not guard(t):
                 return blocked(NAME, t)
 
-        # dalfox v3: 'dalfox url [TARGET]...' nhận NHIỀU URL positional -> không cần
-        # file tạm. Cookie dùng --cookies (số nhiều) ở v3.
+        # dalfox v3.2 (Rust rewrite): --url <URL> bắt buộc, URL thêm truyền positional.
+        # Cookie dùng --cookies (số nhiều).
         cookie_flag = f" --cookies {shlex.quote(cookie)}" if cookie else ""
-        quoted = " ".join(shlex.quote(t) for t in targets)
-        cmd = f"dalfox url {quoted} {OPTS}{cookie_flag}"
+        extra = " ".join(shlex.quote(t) for t in targets[1:])
+        cmd = f"dalfox url --url {shlex.quote(targets[0])} {OPTS}{cookie_flag}"
+        if extra:
+            cmd += f" {extra}"
 
         res = client.run(cmd, timeout=360)
         stdout = res.get("stdout", "") or ""
         return {"ok": res.get("success", False), "tool": NAME, "command": cmd,
-                "findings": _parse(stdout), "raw": stdout[:4000]}
+                "findings": _parse(stdout), "raw": stdout[:4000],
+                "timed_out": bool(res.get("timed_out"))}
     return dalfox

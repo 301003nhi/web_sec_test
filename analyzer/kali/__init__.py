@@ -23,9 +23,15 @@ from analyzer.kali.ssl_tls import register as register_ssl_tls
 
 
 def build_registry(client=None):
-    """Legacy: registry nội bộ + KaliClient HTTP."""
-    from analyzer.kali.client import KaliClient
-    reg = ToolRegistry(client or KaliClient())
+    """Registry nội bộ + client (MCP mặc định, fallback KaliClient HTTP)."""
+    if client is None:
+        try:
+            from analyzer.kali.mcp_client import KaliMCPClient
+            client = KaliMCPClient()
+        except Exception:
+            from analyzer.kali.client import KaliClient
+            client = KaliClient()
+    reg = ToolRegistry(client)
     register_recon_osint(reg, reg.client)
     register_dns_web_discovery(reg, reg.client)
     register_web_crawling_content(reg, reg.client)

@@ -95,6 +95,36 @@ class InterpretTests(SimpleTestCase):
         res = {"error": "Kali offline", "findings": []}
         self.assertEqual(c.interpret(_item("sqli"), res)[0], S.ERROR)
 
+    def test_severity_timeout_is_execution_error(self):
+        # sqlmap/dalfox/nuclei/nikto: timeout KHÔNG được chấm NOT_DETECTED.
+        res = {"findings": [], "raw": "", "timed_out": True, "ok": False}
+        self.assertEqual(c.interpret(_item("sqli"), res)[0], S.ERROR)
+
+    def test_severity_timeout_dalfox(self):
+        res = {"findings": [{"severity": "Info", "title": "dalfox không xác nhận XSS"}],
+               "raw": "", "timed_out": True}
+        self.assertEqual(c.interpret(_item("xss_reflected"), res)[0], S.ERROR)
+
+    def test_severity_crash_no_output_is_error(self):
+        # Tool crash (ok=False) + raw rỗng -> EXECUTION_ERROR, không NOT_DETECTED.
+        res = {"findings": [], "raw": "", "ok": False}
+        self.assertEqual(c.interpret(_item("sqli"), res)[0], S.ERROR)
+
+    def test_severity_ok_false_with_output_is_not_detected(self):
+        # Tool thoát lỗi nhưng CÓ output (rc≠0 do "not injectable") -> vẫn NOT_DETECTED.
+        res = {"findings": [{"severity": "Info", "title": "sqlmap"}],
+               "raw": "all tested parameters are not injectable", "ok": False}
+        self.assertEqual(c.interpret(_item("sqli"), res)[0], S.NOT_DETECTED)
+
+    def test_nuclei_tpl_timeout_is_error(self):
+        res = {"findings": [], "timed_out": True}
+        self.assertEqual(c.interpret(_item("missing_headers"), res)[0], S.ERROR)
+
+    def test_nikto_timeout_is_error(self):
+        # nikto dùng interpret_severity -> cũng phải bắt timeout.
+        res = {"findings": [], "raw": "", "timed_out": True, "ok": False}
+        self.assertEqual(c.interpret(_item("server_misconfig"), res)[0], S.ERROR)
+
 
 class RunItemTests(SimpleTestCase):
     def test_param_item_insufficient_without_param_urls(self):

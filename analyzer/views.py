@@ -496,8 +496,8 @@ def project_recon(request, project_id):
 def kali_status(request):
     """Kiểm tra kết nối tới máy Kali (gọi /health của kali_server). Trả JSON để
     dashboard hiển thị badge 'Kali: online/offline'."""
-    from analyzer.kali.client import KaliClient
-    client = KaliClient()
+    from analyzer.kali.mcp_client import KaliMCPClient
+    client = KaliMCPClient()
     health = client.health()
     ok = isinstance(health, dict) and 'error' not in health
     return JsonResponse({'ok': ok, 'url': client.base_url, 'health': health})

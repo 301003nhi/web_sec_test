@@ -68,12 +68,18 @@ def save_orchestrator_result(project, result, run_cve=True):
                 recommendation=(f.get("recommendation") or "")[:2000],
             )
 
-    # Đối chiếu CVE qua RAG từ phiên bản dịch vụ nmap-Kali (không chặn việc lưu).
+    # Đối chiếu CVE qua RAG + xác minh bằng nuclei trên Kali (nếu có client).
     scan.cve_stats = None
     if run_cve:
         try:
             from analyzer.analysis import match_cves_for_scan
-            scan.cve_stats = match_cves_for_scan(scan)
+            from analyzer.kali import build_registry
+            kali_client = build_registry().client
+            target_url = result.get("target_url") or result.get("target") or ""
+            if target_url and "://" not in target_url:
+                target_url = f"http://{target_url}"
+            scan.cve_stats = match_cves_for_scan(
+                scan, kali_client=kali_client, scan_url=target_url or None)
         except Exception as exc:  # noqa: BLE001
             scan.cve_stats = {"error": str(exc)}
     return scan

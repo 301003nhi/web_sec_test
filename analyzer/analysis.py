@@ -97,6 +97,46 @@ def version_in_range(observed, start, start_op, end, end_op):
     return True
 
 
+def verify_cves(url, cve_ids, client, timeout=180):
+    """Xác minh CVE bằng nuclei template qua Kali (MCP hoặc REST).
+
+    Gom tất cả CVE-ID thành 1 lệnh nuclei ``-id cve1,cve2,...`` → nhanh hơn chạy từng cái.
+    Trả dict ``{cve_id: {"verified": bool, "evidence": str}}``.
+    CVE không có template nuclei → verified=False, evidence ghi rõ.
+    """
+    if not cve_ids or not url:
+        return {}
+    import shlex
+    ids_str = ",".join(c.lower() for c in cve_ids)
+    cmd = (f"nuclei -u {shlex.quote(url)} -id {shlex.quote(ids_str)} "
+           f"-severity info,low,medium,high,critical "
+           f"-rate-limit 150 -timeout 10 -no-color -silent")
+    try:
+        res = client.run(cmd, timeout=timeout)
+    except Exception as exc:
+        return {c: {"verified": False, "evidence": f"Lỗi Kali: {exc}"} for c in cve_ids}
+    stdout = (res.get("stdout") or "")
+    confirmed = set()
+    evidence_map = {}
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        for cve in cve_ids:
+            if cve.lower() in line.lower():
+                confirmed.add(cve)
+                evidence_map.setdefault(cve, []).append(line[:300])
+    result = {}
+    for cve in cve_ids:
+        if cve in confirmed:
+            result[cve] = {"verified": True,
+                           "evidence": "; ".join(evidence_map.get(cve, []))[:600]}
+        else:
+            result[cve] = {"verified": False,
+                           "evidence": "nuclei không xác nhận (không có template hoặc không khớp)."}
+    return result
+
+
 def matching_cves(service, records):
     """Chỉ khớp qua product/version chính xác, CPE đầy đủ, hoặc KHOẢNG phiên bản."""
     matched = set()
@@ -154,54 +194,94 @@ def retrieve_cve_records(client, service, n_results=8):
     return records
 
 
-def match_cves_for_scan(scan):
+def match_cves_for_scan(scan, kali_client=None, scan_url=None):
     """Đối chiếu CVE cho các Service của scan bằng RAG — KHÔNG dùng LLM.
 
     Chỉ giữ CVE vừa khớp theo product/version/CPE/khoảng (matching_cves) VỪA thực
     sự có trong tài liệu RAG (grounded_cves) -> chống bịa theo thiết kế. Tạo một
-    SecurityFinding (confidence = suy từ phiên bản) cho mỗi dịch vụ có CVE khớp.
-    Trả về thống kê để báo cáo/đo đạc.
+    SecurityFinding cho mỗi dịch vụ có CVE khớp.
+
+    Khi có ``kali_client`` + ``scan_url``: chạy nuclei xác minh từng CVE →
+    confidence = TOOL_VERIFIED (nuclei xác nhận) hoặc VERSION_INFERRED (chưa xác nhận).
+    Không có Kali → tất cả VERSION_INFERRED như cũ.
     """
     try:
         client = get_chroma_client()
     except Exception:
         return {'services': 0, 'with_cve': 0, 'cve_findings': 0, 'total_cve': 0,
-                'error': 'RAG (ChromaDB) không sẵn sàng.'}
+                'verified': 0, 'error': 'RAG (ChromaDB) không sẵn sàng.'}
 
     services = list(Service.objects.filter(asset__scan=scan).select_related('asset'))
-    with_cve, made, total_cve = 0, 0, 0
+    with_cve, made, total_cve, verified_count = 0, 0, 0, 0
     for service in services:
         if not (service.product or service.service_version):
             continue
         records = retrieve_cve_records(client, service)
         grounded = grounded_cves(records)
         matched = matching_cves(service, records)
-        cves = sorted(cve for cve in matched if cve in grounded)  # chống bịa
+        cves = sorted(cve for cve in matched if cve in grounded)
         if not cves:
             continue
         with_cve += 1
         total_cve += len(cves)
+
+        # Xác minh CVE bằng nuclei qua Kali (nếu có client + url).
+        verification = {}
+        target = scan_url
+        if not target:
+            scheme = "https" if service.port in (443, 8443) else "http"
+            target = f"{scheme}://{service.asset.ip_address}:{service.port}/"
+        if kali_client and target:
+            verification = verify_cves(target, cves[:10], kali_client)
+
+        verified = [c for c in cves if verification.get(c, {}).get("verified")]
+        unverified = [c for c in cves if c not in verified]
+        verified_count += len(verified)
+
+        if verified:
+            confidence = SecurityFinding.Confidence.TOOL_VERIFIED
+        else:
+            confidence = SecurityFinding.Confidence.VERSION_INFERRED
+
         observation = (f'IP={service.asset.ip_address}; port={service.port}/{service.protocol}; '
                        f'product={service.product}; version={service.service_version or ""}')
-        title = (f'CVE có thể ảnh hưởng {service.product} '
+        evidence_parts = [observation]
+        if verified:
+            evidence_parts.append("nuclei XÁC NHẬN: " + ", ".join(verified))
+            for c in verified:
+                ev = verification[c].get("evidence", "")
+                if ev:
+                    evidence_parts.append(f"  {c}: {ev}")
+        if unverified:
+            evidence_parts.append("Chưa xác nhận (suy từ phiên bản): " + ", ".join(unverified))
+
+        title = (f'CVE {"xác nhận" if verified else "có thể"} ảnh hưởng {service.product} '
                  f'{service.service_version or ""}').strip()[:255]
+        desc_cves = ", ".join(cves[:10])
+        desc = (f'Đối chiếu phiên bản dịch vụ với CSDL CVE qua RAG. '
+                f'CVE khớp: {desc_cves}. ')
+        if verified:
+            desc += f'Trong đó nuclei XÁC NHẬN: {", ".join(verified)}. '
+        if unverified:
+            desc += f'Chưa xác nhận khai thác: {", ".join(unverified)}.'
+
         SecurityFinding.objects.update_or_create(
             scan=scan, asset=service.asset, service=service, title=title,
             defaults={
                 'category': 'cve-rag',
-                'severity': SecurityFinding.Severity.MEDIUM,
-                'confidence': SecurityFinding.Confidence.VERSION_INFERRED,
-                'evidence': observation,
+                'severity': (SecurityFinding.Severity.HIGH if verified
+                             else SecurityFinding.Severity.MEDIUM),
+                'confidence': confidence,
+                'evidence': "\n".join(evidence_parts)[:4000],
                 'related_cve': cves[:10],
-                'description': ('Đối chiếu phiên bản dịch vụ với CSDL CVE qua RAG. '
-                                'CVE khớp (sản phẩm/phiên bản/khoảng): ' + ', '.join(cves[:10]) +
-                                '. Kết luận suy từ phiên bản, CHƯA xác minh khai thác.'),
+                'description': desc[:4000],
                 'recommendation': ('Cập nhật/vá dịch vụ lên phiên bản đã khắc phục; '
                                    'theo dõi thông báo bảo mật của nhà cung cấp.'),
             })
         made += 1
     return {'services': len(services), 'with_cve': with_cve,
-            'cve_findings': made, 'total_cve': total_cve}
+            'cve_findings': made, 'total_cve': total_cve,
+            'verified': verified_count}
 
 
 def validate_review(raw):

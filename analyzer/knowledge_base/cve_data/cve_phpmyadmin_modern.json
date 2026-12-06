@@ -1,0 +1,333 @@
+{
+    "keyword": "phpmyadmin",
+    "CVE_Items": [
+        {
+            "cve_id": "CVE-2017-18264",
+            "severity": "CRITICAL",
+            "score": 9.8,
+            "description": "An issue was discovered in libraries/common.inc.php in phpMyAdmin 4.0 before 4.0.10.20, 4.4.x, 4.6.x, and 4.7.0 prereleases. The restrictions caused by $cfg['Servers'][$i]['AllowNoPassword'] = false are bypassed under certain PHP versions (e.g., version 5). This can allow the login of users who have no password set even if the administrator has set $cfg['Servers'][$i]['AllowNoPassword'] to false (which is also the default). This occurs because some implementations of the PHP substr function retu",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.0.0",
+            "version_start_op": "ge",
+            "version_end": "4.0.10.20",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2019-6798",
+            "severity": "CRITICAL",
+            "score": 9.8,
+            "description": "An issue was discovered in phpMyAdmin before 4.8.5. A vulnerability was reported where a specially crafted username can be used to trigger a SQL injection attack through the designer feature.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.5.0",
+            "version_start_op": "ge",
+            "version_end": "4.8.4",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2019-11768",
+            "severity": "CRITICAL",
+            "score": 9.8,
+            "description": "An issue was discovered in phpMyAdmin before 4.9.0.1. A vulnerability was reported where a specially crafted database name can be used to trigger an SQL injection attack through the designer feature.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "4.9.0.1",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2019-18622",
+            "severity": "CRITICAL",
+            "score": 9.8,
+            "description": "An issue was discovered in phpMyAdmin before 4.9.2. A crafted database/table name can be used to trigger a SQL injection attack through the designer feature.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "4.9.2",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2019-19617",
+            "severity": "CRITICAL",
+            "score": 9.8,
+            "description": "phpMyAdmin before 4.9.2 does not escape certain Git information, related to libraries/classes/Display/GitRevision.php and libraries/classes/Footer.php.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "4.9.2",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2020-26935",
+            "severity": "CRITICAL",
+            "score": 9.8,
+            "description": "An issue was discovered in SearchController in phpMyAdmin before 4.9.6 and 5.x before 5.0.3. A SQL injection vulnerability was discovered in how phpMyAdmin processes SQL statements in the search feature. An attacker could use this flaw to inject malicious SQL in to a query.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.9.0",
+            "version_start_op": "ge",
+            "version_end": "4.9.6",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2020-22452",
+            "severity": "CRITICAL",
+            "score": 9.8,
+            "description": "SQL Injection vulnerability in function getTableCreationQuery in CreateAddField.php in phpMyAdmin 5.x before 5.2.0 via the tbl_storage_engine or tbl_collation parameters to tbl_create.php.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "5.0.0",
+            "version_start_op": "ge",
+            "version_end": "5.2.0",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2017-1000499",
+            "severity": "HIGH",
+            "score": 8.8,
+            "description": "phpMyAdmin versions 4.7.x (prior to 4.7.6.1/4.7.7) are vulnerable to a CSRF weakness. By deceiving a user to click on a crafted URL, it is possible to perform harmful database operations such as deleting records, dropping/truncating tables etc.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.7.0",
+            "version_start_op": "ge",
+            "version_end": "4.7.7",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2018-10188",
+            "severity": "HIGH",
+            "score": 8.8,
+            "description": "phpMyAdmin 4.8.0 before 4.8.0-1 has CSRF, allowing an attacker to execute arbitrary SQL statements, related to js/db_operations.js, js/tbl_operations.js, libraries/classes/Operations.php, and sql.php.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:4.8.0:*:*:*:*:*:*:*"
+        },
+        {
+            "cve_id": "CVE-2018-12613",
+            "severity": "HIGH",
+            "score": 8.8,
+            "description": "An issue was discovered in phpMyAdmin 4.8.x before 4.8.2, in which an attacker can include (view and potentially execute) files on the server. The vulnerability comes from a portion of code where pages are redirected and loaded within phpMyAdmin, and an improper test for whitelisted pages. An attacker must be authenticated, except in the \"$cfg['AllowArbitraryServer'] = true\" case (where an attacker can specify any host he/she is already in control of, and execute arbitrary code on phpMyAdmin) an",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.8.0",
+            "version_start_op": "ge",
+            "version_end": "4.8.2",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2018-19969",
+            "severity": "HIGH",
+            "score": 8.8,
+            "description": "phpMyAdmin 4.7.x and 4.8.x versions prior to 4.8.4 are affected by a series of CSRF flaws. By deceiving a user into clicking on a crafted URL, it is possible to perform harmful SQL operations such as renaming databases, creating new tables/routines, deleting designer pages, adding/deleting users, updating user passwords, killing SQL processes, etc.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.7.0",
+            "version_start_op": "ge",
+            "version_end": "4.7.6",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2020-5504",
+            "severity": "HIGH",
+            "score": 8.8,
+            "description": "In phpMyAdmin 4 before 4.9.4 and 5 before 5.0.1, SQL injection exists in the user accounts page. A malicious user could inject custom SQL in place of their own username when creating queries to this page. An attacker must have a valid MySQL account to access the server.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.0.0",
+            "version_start_op": "ge",
+            "version_end": "4.9.4",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2020-22278",
+            "severity": "HIGH",
+            "score": 8.8,
+            "description": "phpMyAdmin through 5.0.2 allows CSV injection via Export Section. NOTE: the vendor disputes this because \"the CSV file is accurately generated based on the database contents.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "5.0.2",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2020-10804",
+            "severity": "HIGH",
+            "score": 8.0,
+            "description": "In phpMyAdmin 4.x before 4.9.5 and 5.x before 5.0.2, a SQL injection vulnerability was found in retrieval of the current username (in libraries/classes/Server/Privileges.php and libraries/classes/UserPassword.php). A malicious user with access to the server could create a crafted username, and then trick the victim into performing specific actions with that user account (such as editing its privileges).",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.0.0",
+            "version_start_op": "ge",
+            "version_end": "4.9.5",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2020-10802",
+            "severity": "HIGH",
+            "score": 8.0,
+            "description": "In phpMyAdmin 4.x before 4.9.5 and 5.x before 5.0.2, a SQL injection vulnerability has been discovered where certain parameters are not properly escaped when generating certain queries for search actions in libraries/classes/Controllers/Table/TableSearchController.php. An attacker can generate a crafted database or table name. The attack can be performed if a user attempts certain search operations on the malicious database or table.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.0.0",
+            "version_start_op": "ge",
+            "version_end": "4.9.5",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2026-119426",
+            "severity": "HIGH",
+            "score": 7.5,
+            "description": "phpMyAdmin through 5.2.3 contains a cross-site request forgery vulnerability that allows remote attackers to execute arbitrary SQL by bypassing CSRF token checks on non-AJAX POST requests. Attackers can lure authenticated victims into submitting cross-site POSTs carrying sql_query to /sql or /database/sql, running SQL with the victim's database privileges under http or config authentication.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "5.2.3",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2026-119561",
+            "severity": "MEDIUM",
+            "score": 6.8,
+            "description": "phpMyAdmin through 5.2.3 without the web-auth/webauthn-lib library contains an authentication bypass vulnerability because CustomServer never verifies WebAuthn assertion signatures against stored public keys. Attackers holding a victim's MySQL credentials can POST a crafted webauthn_request_response with matching challenge, origin and rpIdHash to bypass the second factor.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "5.2.3",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2018-19968",
+            "severity": "MEDIUM",
+            "score": 6.5,
+            "description": "An attacker can exploit phpMyAdmin before 4.8.4 to leak the contents of a local file because of an error in the transformation feature. The attacker must have access to the phpMyAdmin Configuration Storage tables, although these can easily be created in any database to which the attacker has access. An attacker must have valid credentials to log in to phpMyAdmin; this vulnerability does not allow an attacker to circumvent the login system.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.0.0",
+            "version_start_op": "ge",
+            "version_end": "4.8.4",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2019-12616",
+            "severity": "MEDIUM",
+            "score": 6.5,
+            "description": "An issue was discovered in phpMyAdmin before 4.9.0. A vulnerability was found that allows an attacker to trigger a CSRF attack against a phpMyAdmin user. The attacker can trick the user, for instance through a broken <img> tag pointing at the victim's phpMyAdmin database, and the attacker can potentially deliver a payload (such as a specific INSERT or DELETE statement) to the victim.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "4.9.0",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2019-12922",
+            "severity": "MEDIUM",
+            "score": 6.5,
+            "description": "A CSRF issue in phpMyAdmin 4.9.0.1 allows deletion of any server in the Setup page.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "4.9.0.1",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2018-12581",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "An issue was discovered in js/designer/move.js in phpMyAdmin before 4.8.2. A Cross-Site Scripting vulnerability has been found where an attacker can use a crafted database name to trigger an XSS attack when that database is referenced from the Designer feature.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "4.8.2",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2018-15605",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "An issue was discovered in phpMyAdmin before 4.8.3. A Cross-Site Scripting vulnerability has been found where an attacker can use a crafted file to manipulate an authenticated user who loads that file through the import feature.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "4.8.3",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2018-19970",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "In phpMyAdmin before 4.8.4, an XSS vulnerability was found in the navigation tree, where an attacker can deliver a payload to a user through a crafted database/table name.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.0.0",
+            "version_start_op": "ge",
+            "version_end": "4.8.4",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2020-11441",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "phpMyAdmin 5.0.2 allows CRLF injection, as demonstrated by %0D%0Astring%0D%0A inputs to login form fields causing CRLF sequences to be reflected on an error page. NOTE: the vendor states \"I don't see anything specifically exploitable.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:5.0.2:*:*:*:*:*:*:*"
+        },
+        {
+            "cve_id": "CVE-2020-26934",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "phpMyAdmin before 4.9.6 and 5.x before 5.0.3 allows XSS through the transformation feature via a crafted link.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.9.0",
+            "version_start_op": "ge",
+            "version_end": "4.9.6",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2022-23808",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "An issue was discovered in phpMyAdmin 5.1 before 5.1.2. An attacker can inject malicious code into aspects of the setup script, which can allow XSS or HTML injection.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "5.1.0",
+            "version_start_op": "ge",
+            "version_end": "5.1.2",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2019-6799",
+            "severity": "MEDIUM",
+            "score": 5.9,
+            "description": "An issue was discovered in phpMyAdmin before 4.8.5. When the AllowArbitraryServer configuration setting is set to true, with the use of a rogue MySQL server, an attacker can read any file on the server that the web server's user can access. This is related to the mysql.allow_local_infile PHP configuration, and the inadvertent ignoring of \"options(MYSQLI_OPT_LOCAL_INFILE\" calls.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.0.0",
+            "version_start_op": "ge",
+            "version_end": "4.8.4",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2026-119427",
+            "severity": "MEDIUM",
+            "score": 5.9,
+            "description": "phpMyAdmin through 5.2.3 contains an sql injection vulnerability in Designer saveSetting() that allows authenticated users to inject SQL via unescaped json_encode() output. Attackers can send crafted index or value parameters with operation=save_setting_value to /database/designer to overwrite other users' designer settings or run controluser subqueries.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "5.2.3",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2018-7260",
+            "severity": "MEDIUM",
+            "score": 5.4,
+            "description": "Cross-site scripting (XSS) vulnerability in db_central_columns.php in phpMyAdmin before 4.7.8 allows remote authenticated users to inject arbitrary web script or HTML via a crafted URL.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_end": "4.7.8",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2020-10803",
+            "severity": "MEDIUM",
+            "score": 5.4,
+            "description": "In phpMyAdmin 4.x before 4.9.5 and 5.x before 5.0.2, a SQL injection vulnerability was discovered where malicious code could be used to trigger an XSS attack through retrieving and displaying results (in tbl_get_field.php and libraries/classes/Display/Results.php). The attacker must be able to insert crafted data into certain database tables, which when retrieved (for instance, through the Browse tab) can trigger the XSS attack.",
+            "product": "phpmyadmin",
+            "cpe": "cpe:2.3:a:phpmyadmin:phpmyadmin:*:*:*:*:*:*:*:*",
+            "version_start": "4.0.0",
+            "version_start_op": "ge",
+            "version_end": "4.9.5",
+            "version_end_op": "lt"
+        }
+    ]
+}
