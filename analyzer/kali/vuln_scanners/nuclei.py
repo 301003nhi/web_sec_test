@@ -11,16 +11,20 @@ def register(reg, client):
     @reg.tool(name="nuclei", title="Nuclei – quét lỗ hổng theo template", category="vuln_scanners",
               description="Quét lỗ hổng dựa trên template cộng đồng (CVE, misconfig, exposure).",
               params=["url"])
-    def nuclei(url, ids="", cookie="", severity="low,medium,high,critical"):
+    def nuclei(url, ids="", cookie="", severity="low,medium,high,critical",
+               tags="", timeout=360):
         """url bắt buộc. ids: danh sách template-id ngăn bởi dấu phẩy -> quét SCOPED chỉ
         các template này (nhanh); để trống = quét theo severity như cũ (known_vulns).
         cookie: 'k=v; k2=v2' -> gắn header Cookie (quét vùng đã đăng nhập). severity:
-        lọc mức; thêm 'info' khi cần bắt template headers/cookie (vốn ở mức info)."""
+        lọc mức; thêm 'info' khi cần bắt template headers/cookie (vốn ở mức info).
+        tags: lọc template theo tag (vd 'cve,exposure')."""
         if not guard(url):
             return blocked("nuclei", url)
         parts = [f"nuclei -u {shlex.quote(url)}"]
         if ids:
             parts.append(f"-id {shlex.quote(ids)}")
+        if tags:
+            parts.append(f"-tags {shlex.quote(tags)}")
         parts.append(f"-severity {shlex.quote(severity)}")
         if cookie:
             parts.append(f"-H {shlex.quote('Cookie: ' + cookie)}")
@@ -46,4 +50,4 @@ def register(reg, client):
                             "(chạy `nuclei -update-templates` trên Kali; cần internet).")
                 out.append(finding("nuclei", "Info", "nuclei hoàn tất", msg))
             return out[:60]
-        return run_tool(client, "nuclei", cmd, 360, parse)
+        return run_tool(client, "nuclei", cmd, timeout, parse)

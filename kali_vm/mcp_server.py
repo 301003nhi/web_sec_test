@@ -11,6 +11,7 @@ Dùng:
 Django (máy chính) kết nối qua MCP Client SSE transport.
 """
 import argparse
+import ipaddress
 import os
 import re
 import shlex
@@ -20,10 +21,7 @@ from urllib.parse import urlparse
 
 from fastmcp import FastMCP
 
-mcp = FastMCP(
-    "Kali Security Tools",
-    description="MCP Server cung cấp 60+ công cụ kiểm thử bảo mật trên Kali Linux",
-)
+mcp = FastMCP("Kali Security Tools")
 
 DEFAULT_TIMEOUT = int(os.environ.get("COMMAND_TIMEOUT", "300"))
 
@@ -75,6 +73,92 @@ def _guard_or_raise(tool: str, target: str):
 
 
 # ---------------------------------------------------------------------------
+# Guard cho run_command (giống server.py Flask)
+# ---------------------------------------------------------------------------
+
+ALLOWED_TOOLS = {
+    "nmap", "masscan", "rustscan", "naabu", "fping", "dig", "host", "nslookup",
+    "whois", "dmitry", "traceroute", "theharvester", "enum4linux", "smbmap",
+    "snmpwalk", "amass", "assetfinder", "subfinder", "dnsenum", "dnsrecon",
+    "fierce", "gobuster", "dirb", "dirsearch", "feroxbuster", "ffuf", "httpx",
+    "nikto", "whatweb", "wafw00f", "katana", "hakrawler", "gau", "waybackurls",
+    "paramspider", "photon", "linkfinder", "getjs", "arjun", "nuclei", "wpscan",
+    "wapiti", "dalfox", "skipfish", "joomscan", "sqlmap", "commix", "nosqlmap",
+    "tplmap", "xsser", "searchsploit", "hydra", "medusa", "ncrack", "patator",
+    "john", "crackmapexec", "cewl", "sslscan", "sslyze", "testssl", "testssl.sh",
+    "tlssled", "curl", "printf", "echo",
+}
+
+ALLOWED_TARGETS = {h.strip().lower()
+                   for h in os.environ.get("KALI_ALLOWED_TARGETS", "").split(",")
+                   if h.strip()}
+
+_SUBST_FORBIDDEN = ("`", "$(", "${")
+_CTRL_FORBIDDEN = (";", "\n", "\r", "(", ")", "<")
+_QUOTED = re.compile(r"'[^']*'|\"[^\"]*\"")
+_REDIR_OK_EXACT = {"/dev/null", "/dev/stdout", "/dev/stderr"}
+_REDIR_OK_PREFIX = ("/tmp/",)
+
+
+def _is_allowed_target(host: str) -> bool:
+    if not host:
+        return False
+    host = host.lower()
+    if host in ("localhost", "localhost.localdomain"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if ip.is_loopback:
+        return True
+    if not ip.is_private:
+        return False
+    return host in ALLOWED_TARGETS
+
+
+def _extract_hosts(command: str) -> set:
+    hosts = set()
+    for u in re.findall(r"https?://[^\s'\"]+", command):
+        h = urlparse(u).hostname
+        if h:
+            hosts.add(h)
+    for ip in re.findall(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])", command):
+        hosts.add(ip)
+    return hosts
+
+
+def _validate_command(command: str):
+    if any(s in command for s in _SUBST_FORBIDDEN):
+        return False, "cấm thay thế lệnh (` hoặc $( hoặc ${)"
+    skeleton = _QUOTED.sub(" ", command)
+    if any(c in skeleton for c in _CTRL_FORBIDDEN):
+        return False, "ký tự điều khiển shell ngoài dấu nháy không cho phép"
+    if "&" in skeleton.replace("&&", ""):
+        return False, "ký tự '&' (chạy nền) ngoài dấu nháy không cho phép"
+    for tgt in re.findall(r"\d*>>?\s*([^\s|&><]+)", skeleton):
+        if tgt not in _REDIR_OK_EXACT and not tgt.startswith(_REDIR_OK_PREFIX):
+            return False, f"ghi ra đường dẫn không cho phép: {tgt}"
+    for seg in re.split(r"&&|\|", skeleton):
+        seg = seg.strip()
+        if not seg:
+            return False, "có đoạn lệnh rỗng"
+        try:
+            parts = shlex.split(seg)
+        except ValueError:
+            return False, "không phân tích được lệnh"
+        if not parts:
+            return False, "có đoạn lệnh rỗng"
+        prog = os.path.basename(parts[0])
+        if prog not in ALLOWED_TOOLS:
+            return False, f"chương trình không được phép: {prog}"
+    bad = sorted(h for h in _extract_hosts(command) if not _is_allowed_target(h))
+    if bad:
+        return False, "mục tiêu ngoài phạm vi lab: " + ", ".join(bad)
+    return True, ""
+
+
+# ---------------------------------------------------------------------------
 # Health / Meta
 # ---------------------------------------------------------------------------
 
@@ -86,6 +170,28 @@ def health() -> dict:
              "arjun", "masscan", "testssl.sh", "sslyze", "dirsearch"]
     return {"status": "ok",
             "tools": {t: bool(shutil.which(t)) for t in tools}}
+
+
+@mcp.tool()
+def run_command(command: str, timeout: int = 300) -> dict:
+    """Chạy lệnh pentest trên Kali (có validate allowlist + lab guard).
+
+    Tương thích với KaliClient.run() — dùng cho pipeline Django gửi lệnh shell
+    qua MCP thay vì REST /api/command."""
+    command = command.strip()
+    if not command:
+        return {"stdout": "", "stderr": "Command parameter is required",
+                "return_code": -1, "success": False, "timed_out": False,
+                "command": ""}
+    ok, reason = _validate_command(command)
+    if not ok:
+        return {"stdout": "", "stderr": f"Từ chối lệnh: {reason}",
+                "return_code": -1, "success": False, "timed_out": False,
+                "command": command}
+    result = _run(command, timeout=timeout)
+    result["command"] = command
+    result.setdefault("timed_out", False)
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -365,8 +471,8 @@ def sqlmap(url: str, cookie: str = "") -> dict:
 def dalfox(url: str, cookie: str = "") -> dict:
     """Phát hiện Reflected/Stored XSS (DalFox)."""
     _guard_or_raise("dalfox", url)
-    cookie_flag = f" -C {shlex.quote(cookie)}" if cookie else ""
-    cmd = f"dalfox url {shlex.quote(url)}{cookie_flag} --silence --no-color"
+    cookie_flag = f" --cookies {shlex.quote(cookie)}" if cookie else ""
+    cmd = f"dalfox url --url {shlex.quote(url)}{cookie_flag} --silence --no-color"
     res = _run(cmd, timeout=300)
     findings = []
     for line in res["stdout"].splitlines():

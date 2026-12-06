@@ -1,0 +1,175 @@
+{
+    "keyword": "nginx",
+    "CVE_Items": [
+        {
+            "cve_id": "CVE-2017-20005",
+            "severity": "CRITICAL",
+            "score": 9.8,
+            "description": "NGINX before 1.13.6 has a buffer overflow for years that exceed four digits, as demonstrated by a file with a modification date in 1969 that causes an integer overflow (or a false modification date far in the future), when encountered by the autoindex module.",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_end": "1.13.6",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2021-23017",
+            "severity": "HIGH",
+            "score": 7.7,
+            "description": "A security issue in nginx resolver was identified, which might allow an attacker who is able to forge UDP packets from the DNS server to cause 1-byte memory overwrite, resulting in worker process crash or potential other impact.",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_start": "0.6.18",
+            "version_start_op": "ge",
+            "version_end": "1.20.1",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2018-16843",
+            "severity": "HIGH",
+            "score": 7.5,
+            "description": "nginx before versions 1.15.6 and 1.14.1 has a vulnerability in the implementation of HTTP/2 that can allow for excessive memory consumption. This issue affects nginx compiled with the ngx_http_v2_module (not compiled by default) if the 'http2' option of the 'listen' directive is used in a configuration file.",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_start": "1.9.5",
+            "version_start_op": "gt",
+            "version_end": "1.14.1",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2018-16844",
+            "severity": "HIGH",
+            "score": 7.5,
+            "description": "nginx before versions 1.15.6 and 1.14.1 has a vulnerability in the implementation of HTTP/2 that can allow for excessive CPU usage. This issue affects nginx compiled with the ngx_http_v2_module (not compiled by default) if the 'http2' option of the 'listen' directive is used in a configuration file.",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_start": "1.9.5",
+            "version_start_op": "ge",
+            "version_end": "1.14.1",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2019-9511",
+            "severity": "HIGH",
+            "score": 7.5,
+            "description": "Some HTTP/2 implementations are vulnerable to window size manipulation and stream prioritization manipulation, potentially leading to a denial of service. The attacker requests a large amount of data from a specified resource over multiple streams. They manipulate window size and stream priority to force the server to queue the data in 1-byte chunks. Depending on how efficiently this data is queued, this can consume excess CPU, memory, or both.",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_start": "1.9.5",
+            "version_start_op": "ge",
+            "version_end": "1.16.1",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2019-9513",
+            "severity": "HIGH",
+            "score": 7.5,
+            "description": "Some HTTP/2 implementations are vulnerable to resource loops, potentially leading to a denial of service. The attacker creates multiple request streams and continually shuffles the priority of the streams in a way that causes substantial churn to the priority tree. This can consume excess CPU.",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_start": "1.9.5",
+            "version_start_op": "ge",
+            "version_end": "1.16.1",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2023-44487",
+            "severity": "HIGH",
+            "score": 7.5,
+            "description": "The HTTP/2 protocol allows a denial of service (server resource consumption) because request cancellation can reset many streams quickly, as exploited in the wild in August through October 2023.",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_start": "1.9.5",
+            "version_start_op": "ge",
+            "version_end": "1.25.2",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2021-3618",
+            "severity": "HIGH",
+            "score": 7.4,
+            "description": "ALPACA is an application layer protocol content confusion attack, exploiting TLS servers implementing different protocols but using compatible certificates, such as multi-domain or wildcard certificates. A MiTM attacker having access to victim's traffic at the TCP/IP layer can redirect traffic from one subdomain to another, resulting in a valid TLS session. This breaks the authentication of TLS and cross-protocol attacks may be possible where the behavior of one protocol service may compromise t",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_end": "1.21.0",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2022-41742",
+            "severity": "HIGH",
+            "score": 7.1,
+            "description": "NGINX Open Source before versions 1.23.2 and 1.22.1, NGINX Open Source Subscription before versions R2 P1 and R1 P1, and NGINX Plus before versions R27 P1 and R26 P1 have a vulnerability in the module ngx_http_mp4_module that might allow a local attacker to cause a worker process crash, or might result in worker process memory disclosure by using a specially crafted audio or video file. The issue affects only NGINX products that are built with the module ngx_http_mp4_module, when the mp4 directi",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:open_source:*:*:*",
+            "version_start": "1.1.3",
+            "version_start_op": "ge",
+            "version_end": "1.22.0",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2022-41741",
+            "severity": "HIGH",
+            "score": 7.0,
+            "description": "NGINX Open Source before versions 1.23.2 and 1.22.1, NGINX Open Source Subscription before versions R2 P1 and R1 P1, and NGINX Plus before versions R27 P1 and R26 P1 have a vulnerability in the module ngx_http_mp4_module that might allow a local attacker to corrupt NGINX worker memory, resulting in its termination or potential other impact using a specially crafted audio or video file. The issue affects only NGINX products that are built with the ngx_http_mp4_module, when the mp4 directive is us",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:open_source:*:*:*",
+            "version_start": "1.1.3",
+            "version_start_op": "ge",
+            "version_end": "1.22.0",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2019-9516",
+            "severity": "MEDIUM",
+            "score": 6.5,
+            "description": "Some HTTP/2 implementations are vulnerable to a header leak, potentially leading to a denial of service. The attacker sends a stream of headers with a 0-length header name and 0-length header value, optionally Huffman encoded into 1-byte or greater headers. Some implementations allocate memory for these headers and keep the allocation alive until the session dies. This can consume excess memory.",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_start": "1.9.5",
+            "version_start_op": "ge",
+            "version_end": "1.16.1",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2018-16845",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "nginx before versions 1.15.6, 1.14.1 has a vulnerability in the ngx_http_mp4_module, which might allow an attacker to cause infinite loop in a worker process, cause a worker process crash, or might result in worker process memory disclosure by using a specially crafted mp4 file. The issue only affects nginx if it is built with the ngx_http_mp4_module (the module is not built by default) and the .mp4. directive is used in the configuration file. Further, the attack is only possible if an attacker",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_start": "1.0.7",
+            "version_start_op": "ge",
+            "version_end": "1.0.15",
+            "version_end_op": "le"
+        },
+        {
+            "cve_id": "CVE-2019-20372",
+            "severity": "MEDIUM",
+            "score": 5.3,
+            "description": "NGINX before 1.17.7, with certain error_page configurations, allows HTTP request smuggling, as demonstrated by the ability of an attacker to read unauthorized web pages in environments where NGINX is being fronted by a load balancer.",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_end": "1.17.7",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2011-4968",
+            "severity": "MEDIUM",
+            "score": 4.8,
+            "description": "nginx http proxy module does not verify peer identity of https origin server which could facilitate man-in-the-middle attack (MITM)",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:0.7.61:*:*:*:*:*:*:*"
+        },
+        {
+            "cve_id": "CVE-2025-23419",
+            "severity": "MEDIUM",
+            "score": 4.3,
+            "description": "When multiple server blocks are configured to share the same IP address and port, an attacker can use session resumption to bypass client certificate authentication requirements on these servers. This vulnerability arises when  TLS Session Tickets https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_session_ticket_key  are used and/or the  SSL session cache https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_session_cache  are used in the default server and the default server is p",
+            "product": "nginx",
+            "cpe": "cpe:2.3:a:f5:nginx:*:*:*:*:*:*:*:*",
+            "version_start": "1.11.4",
+            "version_start_op": "ge",
+            "version_end": "1.26.3",
+            "version_end_op": "lt"
+        }
+    ]
+}

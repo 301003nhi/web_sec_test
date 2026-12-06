@@ -1,0 +1,94 @@
+{
+    "keyword": "jquery",
+    "CVE_Items": [
+        {
+            "cve_id": "CVE-2016-10707",
+            "severity": "HIGH",
+            "score": 7.5,
+            "description": "jQuery 3.0.0-rc.1 is vulnerable to Denial of Service (DoS) due to removing a logic that lowercased attribute names. Any attribute getter using a mixed-cased name for boolean attributes goes into an infinite recursion, exceeding the stack call limit.",
+            "product": "jquery",
+            "version": "rc1",
+            "cpe": "cpe:2.3:a:jquery:jquery:3.0.0:rc1:*:*:*:*:*:*"
+        },
+        {
+            "cve_id": "CVE-2020-11023",
+            "severity": "MEDIUM",
+            "score": 6.9,
+            "description": "In jQuery versions greater than or equal to 1.0.3 and before 3.5.0, passing HTML containing <option> elements from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code. This problem is patched in jQuery 3.5.0.",
+            "product": "jquery",
+            "cpe": "cpe:2.3:a:jquery:jquery:*:*:*:*:*:*:*:*",
+            "version_start": "1.0.3",
+            "version_start_op": "ge",
+            "version_end": "3.5.0",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2020-11022",
+            "severity": "MEDIUM",
+            "score": 6.9,
+            "description": "In jQuery starting with 1.12.0 and before 3.5.0, passing HTML from untrusted sources - even after sanitizing it - to one of jQuery's DOM manipulation methods (i.e. .html(), .append(), and others) may execute untrusted code. This problem is patched in jQuery 3.5.0.",
+            "product": "jquery",
+            "cpe": "cpe:2.3:a:jquery:jquery:*:*:*:*:*:*:*:*",
+            "version_start": "1.2",
+            "version_start_op": "ge",
+            "version_end": "3.5.0",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2014-6071",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "jQuery 1.4.2 allows remote attackers to conduct cross-site scripting (XSS) attacks via vectors related to use of the text method inside after.",
+            "product": "jquery",
+            "cpe": "cpe:2.3:a:jquery:jquery:1.4.2:*:*:*:*:*:*:*"
+        },
+        {
+            "cve_id": "CVE-2012-6708",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "jQuery before 1.9.0 is vulnerable to Cross-site Scripting (XSS) attacks. The jQuery(strInput) function does not differentiate selectors from HTML in a reliable fashion. In vulnerable versions, jQuery determined whether the input was HTML by looking for the '<' character anywhere in the string, giving attackers more flexibility when attempting to construct a malicious payload. In fixed versions, jQuery only deems the input to be HTML if it explicitly starts with the '<' character, limiting exploi",
+            "product": "jquery",
+            "cpe": "cpe:2.3:a:jquery:jquery:*:*:*:*:*:*:*:*",
+            "version_end": "1.9.0",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2015-9251",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "jQuery before 3.0.0 is vulnerable to Cross-site Scripting (XSS) attacks when a cross-domain Ajax request is performed without the dataType option, causing text/javascript responses to be executed.",
+            "product": "jquery",
+            "cpe": "cpe:2.3:a:jquery:jquery:*:*:*:*:*:*:*:*",
+            "version_end": "3.0.0",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2019-11358",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "jQuery before 3.4.0, as used in Drupal, Backdrop CMS, and other products, mishandles jQuery.extend(true, {}, ...) because of Object.prototype pollution. If an unsanitized source object contained an enumerable __proto__ property, it could extend the native Object.prototype.",
+            "product": "jquery",
+            "cpe": "cpe:2.3:a:jquery:jquery:*:*:*:*:*:*:*:*",
+            "version_end": "3.4.0",
+            "version_end_op": "lt"
+        },
+        {
+            "cve_id": "CVE-2018-18405",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "jQuery v2.2.2 allows XSS via a crafted onerror attribute of an IMG element. NOTE: this vulnerability has been reported to be spam entry",
+            "product": "jquery",
+            "cpe": "cpe:2.3:a:jquery:jquery:2.2.2:*:*:*:*:*:*:*"
+        },
+        {
+            "cve_id": "CVE-2020-7656",
+            "severity": "MEDIUM",
+            "score": 6.1,
+            "description": "jquery prior to 1.9.0 allows Cross-site Scripting attacks via the load method. The load method fails to recognize and remove \"<script>\" HTML tags that contain a whitespace character, i.e: \"</script >\", which results in the enclosed script logic to be executed.",
+            "product": "jquery",
+            "cpe": "cpe:2.3:a:jquery:jquery:*:*:*:*:*:node.js:*:*",
+            "version_end": "1.9.0",
+            "version_end_op": "lt"
+        }
+    ]
+}

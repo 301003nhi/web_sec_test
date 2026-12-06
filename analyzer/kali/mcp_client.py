@@ -56,10 +56,14 @@ def _sync(coro):
 
 
 class KaliMCPClient:
-    """Client MCP tới Kali VM, giao diện đồng bộ cho Django."""
+    """Client MCP tới Kali VM, giao diện đồng bộ cho Django.
+
+    Tương thích với KaliClient: có .run(command, timeout) và .base_url
+    để pipeline checklist/orchestrator dùng được không cần sửa."""
 
     def __init__(self, url=None, timeout=300):
         self.url = (url or _resolve_url()).rstrip("/")
+        self.base_url = self.url
         self.timeout = timeout
         self._tools_cache = None
 
@@ -147,6 +151,31 @@ class KaliMCPClient:
         except Exception as e:
             return {"tool": name, "success": False, "error": str(e),
                     "findings": []}
+
+    def run(self, command, timeout=None):
+        """Chạy lệnh shell trên Kali qua MCP tool run_command.
+
+        Tương thích KaliClient.run(): trả dict {stdout, stderr, return_code,
+        success, timed_out, command}."""
+        t = int(timeout or self.timeout)
+        try:
+            result = _sync(self._call_tool_async("run_command", {
+                "command": command, "timeout": t,
+            }))
+            if not result.content:
+                return {"success": False, "stdout": "", "stderr": "No content",
+                        "command": command, "return_code": -1}
+            text = result.content[0].text
+            try:
+                data = json.loads(text)
+                data.setdefault("command", command)
+                return data
+            except (json.JSONDecodeError, TypeError):
+                return {"success": True, "stdout": text, "stderr": "",
+                        "command": command, "return_code": 0}
+        except Exception as e:
+            return {"success": False, "stdout": "", "stderr": str(e),
+                    "error": str(e), "command": command, "return_code": -1}
 
     def invalidate_cache(self):
         self._tools_cache = None
