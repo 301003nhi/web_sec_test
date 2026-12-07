@@ -15,7 +15,7 @@ Phần build_context()/run_checklist() cần Kali; phần interpret_* là thuầ
 import re
 import shlex
 from dataclasses import dataclass, field
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from analyzer.kali import build_registry
 from analyzer.kali.base import target_host
@@ -148,27 +148,32 @@ def build_context(target, url=None, cookie="", local_url=None, client=None, logi
 # ---------------------------------------------------------------------------
 # AI chọn mục từ prompt
 # ---------------------------------------------------------------------------
-def select_items(prompt, items=None):
-    """LLM đọc prompt người dùng -> chọn các mục checklist cần quét.
+_ITEM_KEYWORDS = {
+    'sqli': ('sql', 'sqli', 'injection'),
+    'xss_reflected': ('xss', 'cross-site', 'reflected'),
+    'cmd_injection': ('command', 'cmd', 'rce', 'exec', 'commix'),
+    'missing_headers': ('header', 'hsts', 'csp', 'x-frame', 'security header'),
+    'cookie_flags': ('cookie', 'httponly', 'secure', 'samesite'),
+    'known_vulns': ('cve', 'vuln', 'template', 'known', 'lỗ hổng'),
+    'server_misconfig': ('misconfig', 'nikto', 'server', 'cấu hình', 'máy chủ'),
+}
 
-    Prompt rỗng, LLM lỗi hoặc không chọn được -> trả TẤT CẢ mục (fallback an toàn).
+
+def select_items(prompt, items=None):
+    """Chọn mục checklist từ prompt bằng keyword matching (không cần LLM).
+
+    Prompt rỗng hoặc chứa 'tất cả'/'all' -> trả TẤT CẢ mục.
+    Không khớp từ khóa nào -> fallback trả tất cả.
     """
     items = list(items or CHECKLIST)
     if not (prompt or "").strip():
         return items
-    catalog = "\n".join(f"- {it.id}: {it.name} ({it.owasp})" for it in items)
-    p = ("Bạn là trợ lý chọn mục kiểm thử bảo mật web. Dựa trên YÊU CẦU của người dùng, "
-         "chọn các mục checklist phù hợp để quét. Chỉ trả JSON dạng "
-         '{"items": ["id1","id2"]}. Nếu yêu cầu chung chung hoặc "quét hết"/"toàn bộ", '
-         "chọn tất cả id.\n\nDanh sách mục (id: tên):\n" + catalog +
-         "\n\nYêu cầu người dùng: " + prompt.strip())
-    try:
-        data = _ask_llm(p)
-        ids = data.get("items") if isinstance(data, dict) else None
-        picked = [CHECKLIST_BY_ID[i] for i in (ids or []) if i in CHECKLIST_BY_ID]
-        return picked or items
-    except Exception:
+    low = prompt.lower()
+    if any(w in low for w in ('toàn bộ', 'tất cả', 'all', 'hết', 'full', 'everything')):
         return items
+    picked = [it for it in items
+              if any(kw in low for kw in _ITEM_KEYWORDS.get(it.id, ()))]
+    return picked or items
 
 
 # ---------------------------------------------------------------------------
@@ -189,11 +194,26 @@ def _first_evidence(res, fallback=""):
     return fallback
 
 
+# Dấu hiệu công cụ KHÔNG kết nối được mục tiêu (tunnel tắt, target chết...). Khi gặp
+# thì KHÔNG được chấm DETECTED (nhiễu) lẫn NOT_DETECTED ("sạch") — phải là EXECUTION_ERROR.
+_UNREACHABLE_MARKERS = (
+    "unable to connect", "no web server found", "connection refused",
+    "failed to connect", "could not connect", "cannot resolve",
+    "name or service not known", "connection timed out", "0 host(s) tested",
+)
+
+
+def _looks_unreachable(res):
+    raw = (res.get("raw") or "").lower()
+    return any(m in raw for m in _UNREACHABLE_MARKERS)
+
+
 def interpret_severity(res):
     """sqlmap / dalfox / nuclei / nikto: finding khác Info -> DETECTED.
 
-    Phân biệt 3 trường hợp "không phát hiện":
+    Phân biệt các trường hợp "không phát hiện":
       - Tool timeout (timed_out) -> EXECUTION_ERROR (chưa kết luận được).
+      - Tool KHÔNG kết nối được mục tiêu -> EXECUTION_ERROR (không bịa DETECTED/sạch).
       - Tool crash/lỗi (ok=False, raw rỗng, không finding) -> EXECUTION_ERROR.
       - Tool chạy xong bình thường, không finding -> NOT_DETECTED (kết luận chính đáng).
     """
@@ -202,6 +222,12 @@ def interpret_severity(res):
     if res.get("timed_out"):
         return (ChecklistStatus.ERROR,
                 "Công cụ quá thời gian cho phép (timeout) — chưa đủ cơ sở kết luận.")
+    # Không kết nối được mục tiêu: xét TRƯỚC finding vì dòng lỗi kết nối có thể bị
+    # parser hiểu nhầm thành 'phát hiện' (vd nikto 'No web server found') -> dương giả.
+    if _looks_unreachable(res):
+        return (ChecklistStatus.ERROR,
+                "Công cụ không kết nối được mục tiêu — chưa đủ cơ sở kết luận "
+                "(kiểm tra tunnel/địa chỉ lab).")
     if _has_real_finding(res):
         return ChecklistStatus.DETECTED, _first_evidence(res)
     if not res.get("ok", True) and not (res.get("raw") or "").strip():
@@ -588,3 +614,195 @@ def run_checklist(context, items=None, client=None):
     return {"items": results, "summary": summary,
             "param_urls": context.param_urls, "target": context.host,
             "url": context.scan_url}
+
+
+# ---------------------------------------------------------------------------
+# AGENT ReAct — LLM quan sát kết quả rồi chọn MỤC checklist tiếp theo để chạy.
+# Tái dùng _run_item (đã kiểm chứng thật). LLM lỗi -> chạy tuần tự mục còn lại.
+# ---------------------------------------------------------------------------
+def _agent_decide(prompt, pool, results, timeout=30):
+    """Một bước SUY NGHĨ của agent: LLM chọn mục tiếp theo hoặc dừng.
+
+    Trả dict {"item": id, "reason": str} hoặc {"done": true}. Lỗi -> raise."""
+    done_lines = [f"- {r['name']} ({r['tool']}): {r['status']}" for r in results]
+    cand_lines = [f"- {it.id}: {it.name} ({it.owasp}) — công cụ {it.tool}"
+                  for it in pool.values()]
+    p = (
+        "Bạn là agent kiểm thử bảo mật web trên LAB được phép. Mỗi bước bạn CHỌN MỘT mục "
+        "checklist để chạy công cụ tương ứng, dựa trên YÊU CẦU người dùng và kết quả đã có.\n\n"
+        f"YÊU CẦU NGƯỜI DÙNG: {prompt.strip() if (prompt or '').strip() else '(không nêu cụ thể — tự quyết định mục phù hợp)'}\n\n"
+        "ĐÃ CHẠY:\n" + ("\n".join(done_lines) if done_lines else "(chưa có)") + "\n\n"
+        "MỤC CÒN LẠI (id: tên — công cụ):\n" + "\n".join(cand_lines) + "\n\n"
+        "Quy tắc: chỉ chọn mục LIÊN QUAN tới yêu cầu người dùng; nếu yêu cầu chung chung "
+        "hoặc 'quét hết'/'toàn bộ' thì lần lượt chọn các mục còn lại. Khi đã đủ để đáp ứng "
+        "yêu cầu, trả done (không cần chạy mọi mục).\n"
+        'Chỉ trả JSON: {"item":"<id mục>","reason":"<lý do ngắn gọn>"} hoặc {"done": true}.'
+    )
+    return _ask_llm(p, timeout=timeout)
+
+
+def run_checklist_agent(context, items=None, client=None, prompt="", on_step=None):
+    """Agent ReAct cho checklist: vòng lặp Suy nghĩ (LLM chọn mục) -> Hành động
+    (chạy công cụ Kali) -> Quan sát (chấm 4 trạng thái), lặp tới khi agent tự dừng
+    hoặc hết mục. LLM không dùng được -> chạy TUẦN TỰ các mục còn lại (dự phòng).
+
+    Trả cùng cấu trúc run_checklist, thêm khóa ``agent_log`` = chuỗi bước
+    {thought, action, item, tool, status, evidence} để Frontend hiển thị."""
+    items = list(items or CHECKLIST)
+    client = client or build_registry().client
+    reg = build_registry(client)
+
+    pool = {it.id: it for it in items}       # mục CHƯA chạy
+    results, agent_log = [], []
+    counts = {ChecklistStatus.DETECTED: 0, ChecklistStatus.NOT_DETECTED: 0,
+              ChecklistStatus.INSUFFICIENT: 0, ChecklistStatus.ERROR: 0}
+
+    def _do(item, thought):
+        status, evidence, tool, command, raw = _run_item(reg, context, item)
+        counts[status] = counts.get(status, 0) + 1
+        results.append({
+            "id": item.id, "name": item.name, "owasp": item.owasp,
+            "tool": tool, "status": status,
+            "severity": item.severity if status == ChecklistStatus.DETECTED else "",
+            "evidence": evidence, "command": command, "raw": raw,
+            "recommendation": item.recommendation,
+        })
+        step = {"thought": (thought or "").strip() or "(không nêu lý do)",
+                "action": f"Chạy {item.tool} cho mục “{item.name}”",
+                "item": item.id, "tool": item.tool,
+                "status": status, "evidence": evidence}
+        agent_log.append(step)
+        if on_step:
+            on_step(step)
+        pool.pop(item.id, None)
+
+    def _run_remaining_sequential(thought):
+        for item in list(pool.values()):
+            _do(item, thought)
+
+    misses = 0
+    max_steps = len(items) + 2
+    for _ in range(max_steps):
+        if not pool:
+            break
+        try:
+            pick = _agent_decide(prompt, pool, results)
+        except Exception:
+            _run_remaining_sequential("(LLM không dùng được — chạy tuần tự mục còn lại)")
+            break
+        if isinstance(pick, dict) and pick.get("done"):
+            break
+        iid = pick.get("item") if isinstance(pick, dict) else None
+        item = pool.get(iid)
+        if item is None:
+            # LLM chọn id không hợp lệ/đã chạy -> bỏ lượt; lặp lỗi quá 2 lần thì
+            # chuyển tuần tự để không kẹt vòng và vẫn phủ hết mục.
+            misses += 1
+            if misses >= 2:
+                _run_remaining_sequential("(agent chọn mục không hợp lệ — chạy tuần tự mục còn lại)")
+                break
+            continue
+        _do(item, pick.get("reason", ""))
+
+    summary = {"total": len(results), **counts}
+    return {"items": results, "summary": summary, "agent_log": agent_log,
+            "param_urls": context.param_urls, "target": context.host,
+            "url": context.scan_url}
+
+
+# ---------------------------------------------------------------------------
+# Nhận diện phiên bản dịch vụ (feed cho RAG CVE)
+# ---------------------------------------------------------------------------
+# whatweb in dạng "Name[version]" (vd Apache[2.4.49], PHP[7.4.3], jQuery[3.5.1]).
+_WHATWEB_VER = re.compile(r'([A-Za-z][A-Za-z0-9 .+/_-]*?)\[([0-9][\w.\-]*)\]')
+# Chỉ giữ sản phẩm có trong CSDL RAG (tránh nhiễu) — khớp lỏng theo tên.
+_RAG_PRODUCTS = ('apache', 'httpd', 'php', 'mysql', 'mariadb', 'nginx', 'wordpress',
+                 'phpmyadmin', 'openssl', 'jquery', 'tomcat', 'log4j', 'node')
+
+
+def detect_services(reg, scan_url):
+    """Chạy whatweb trên scan_url → trích (product, version) khớp CSDL RAG.
+
+    Trả list [{product, version, port, name}]; lỗi/không có → []. Dùng làm đầu vào
+    cho match_cves_for_scan (đối chiếu CVE theo phiên bản qua ChromaDB)."""
+    try:
+        res = reg.call("whatweb", url=scan_url)
+    except Exception:
+        return []
+    raw = " ".join((f.get("description") or "") for f in (res.get("findings") or []))
+    raw = raw or (res.get("raw") or "")
+    sp = urlsplit(scan_url)
+    port = sp.port or (443 if (sp.scheme == "https") else 80)
+    out, seen = [], set()
+    for m in _WHATWEB_VER.finditer(raw):
+        name, ver = m.group(1).strip(), m.group(2)
+        low = name.lower()
+        if not any(p in low for p in _RAG_PRODUCTS) or low in seen:
+            continue
+        seen.add(low)
+        out.append({"product": name[:100], "version": ver[:100],
+                    "port": port, "name": name[:100]})
+    return out[:6]
+
+
+def ai_analyze_results(checklist):
+    """Gọi LLM phân tích kết quả checklist → đánh giá rủi ro, chuỗi tấn công, ưu tiên sửa.
+
+    Trả chuỗi phân tích (text); lỗi LLM → trả '' (không chặn hiển thị kết quả)."""
+    items = checklist.get('items', [])
+    if not items:
+        return ''
+    lines = []
+    for it in items:
+        lines.append(f"- {it['name']} ({it['tool']}): {it['status']}"
+                     + (f" [{it['severity']}]" if it.get('severity') else '')
+                     + (f" — {it['evidence'][:200]}" if it.get('evidence') else ''))
+    catalog = "\n".join(lines)
+    prompt = (
+        "Bạn là chuyên gia bảo mật web. Phân tích kết quả kiểm thử bảo mật sau.\n"
+        "BẮT BUỘC trả lời HOÀN TOÀN bằng TIẾNG VIỆT (không dùng tiếng Trung/tiếng Anh).\n"
+        "Mỗi phần tử trong mảng là MỘT CÂU tiếng Việt (chuỗi), KHÔNG phải object.\n\n"
+        f"KẾT QUẢ CHECKLIST:\n{catalog}\n\n"
+        "Yêu cầu (trả JSON):\n"
+        '{"risk_assessment": "đánh giá mức rủi ro tổng thể (1-2 câu)",'
+        ' "attack_chains": ["câu mô tả chuỗi tấn công khả thi nếu có lỗ hổng DETECTED"],'
+        ' "priority_fixes": ["câu nêu sửa gì trước, theo thứ tự ưu tiên"],'
+        ' "note": "ghi chú thêm nếu có mục INSUFFICIENT/ERROR cần chạy lại"}'
+    )
+    try:
+        # qwen2.5:7b sinh JSON ~35-40s (kể cả khi model đã nạp) -> cho 90s để AI kịp
+        # trả; lỗi/timeout vẫn trả '' (không chặn hiển thị/ xuất báo cáo).
+        data = _ask_llm(prompt, timeout=90)
+        if not isinstance(data, dict):
+            return ''
+        parts = []
+        if data.get('risk_assessment'):
+            parts.append(f"🔍 Đánh giá rủi ro: {_as_text(data['risk_assessment'])}")
+        chains = [_as_text(c) for c in (data.get('attack_chains') or []) if _as_text(c)]
+        if chains:
+            parts.append("⚡ Chuỗi tấn công khả thi:\n" +
+                         "\n".join(f"  • {c}" for c in chains))
+        fixes = [_as_text(f) for f in (data.get('priority_fixes') or []) if _as_text(f)]
+        if fixes:
+            parts.append("🛠 Ưu tiên khắc phục:\n" +
+                         "\n".join(f"  {i+1}. {f}" for i, f in enumerate(fixes)))
+        if data.get('note'):
+            parts.append(f"📝 Lưu ý: {_as_text(data['note'])}")
+        return "\n\n".join(parts)
+    except Exception:
+        return ''
+
+
+def _as_text(v):
+    """Ép một phần tử LLM về chuỗi gọn: str giữ nguyên; dict -> lấy mô tả/tên;
+    tránh in nguyên object {'chain_name':...} ra báo cáo."""
+    if isinstance(v, str):
+        return v.strip()
+    if isinstance(v, dict):
+        for k in ("description", "mô_tả", "mo_ta", "detail", "chain_name", "name", "title"):
+            if v.get(k):
+                return str(v[k]).strip()
+        return "; ".join(f"{k}: {val}" for k, val in v.items() if val)[:400]
+    if isinstance(v, (list, tuple)):
+        return "; ".join(_as_text(x) for x in v if _as_text(x))
+    return str(v).strip()

@@ -85,9 +85,15 @@ def save_orchestrator_result(project, result, run_cve=True):
     return scan
 
 
-def save_checklist_result(project, target, mode, checklist, url=""):
+def save_checklist_result(project, target, mode, checklist, url="",
+                          services=None, kali_client=None, scan_url="", run_cve=False,
+                          ai_analysis="", agent_log=None):
     """Lưu kết quả một phiên CHECKLIST (sau đăng nhập) thành SecurityScan +
-    nhiều ChecklistResult. Trả về scan đã lưu để bên gọi gắn link."""
+    nhiều ChecklistResult. Trả về scan đã lưu để bên gọi gắn link.
+
+    run_cve=True + services (list {product,version,port}): tạo TargetAsset/Service
+    từ phiên bản đã nhận diện rồi đối chiếu CVE qua RAG (match_cves_for_scan) +
+    xác minh nuclei (nếu có kali_client). Thống kê gắn vào scan.cve_stats."""
     counts = checklist.get("summary", {}) or {}
     status = (SecurityScan.Status.PARTIAL
               if counts.get("EXECUTION_ERROR") else SecurityScan.Status.COMPLETED)
@@ -108,4 +114,33 @@ def save_checklist_result(project, target, mode, checklist, url=""):
             recommendation=(it.get("recommendation") or "")[:2000],
             command=(it.get("command") or "")[:2000],
         )
+
+    # RAG CVE: tạo Service từ version đã nhận diện rồi đối chiếu CVE (deterministic).
+    scan.cve_stats = None
+    if run_cve and services:
+        try:
+            host = (target or "").strip() or "-"
+            for s in services:
+                # Mỗi sản phẩm một asset để không vướng ràng buộc (asset,port,protocol).
+                a = TargetAsset.objects.create(project=project, scan=scan,
+                                               ip_address=host[:50], hostname="")
+                Service.objects.create(
+                    asset=a, port=int(s.get("port") or 0), protocol="tcp",
+                    service_name=str(s.get("name", ""))[:100],
+                    product=str(s.get("product", ""))[:100],
+                    service_version=(str(s.get("version"))[:100] if s.get("version") else None),
+                )
+            from analyzer.analysis import match_cves_for_scan
+            scan.cve_stats = match_cves_for_scan(
+                scan, kali_client=kali_client, scan_url=scan_url or url or None)
+        except Exception as exc:  # noqa: BLE001
+            scan.cve_stats = {"error": str(exc)}
+
+    # Lưu dữ liệu báo cáo (AI + nhật ký agent + CVE) để xuất .md TỨC THÌ sau này.
+    scan.report_data = {
+        "ai_analysis": ai_analysis or "",
+        "agent_log": agent_log or [],
+        "cve_stats": scan.cve_stats or None,
+    }
+    scan.save(update_fields=["report_data"])
     return scan

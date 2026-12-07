@@ -18,26 +18,6 @@
   </div>
 </section>
 
-<nav class="tabs" aria-label="Loại kiểm thử">
-  <a class="{% if tab == 'functional' %}active{% endif %}" href="?tab=functional"><i class="bi bi-window-stack"></i> Functional</a>
-  <a class="{% if tab == 'security' %}active{% endif %}" href="?tab=security"><i class="bi bi-shield-exclamation"></i> Security</a>
-</nav>
-
-{% if tab == 'functional' %}
-<section>
-  <h2><i class="bi bi-window-stack" style="color:var(--brand)"></i> Kiểm thử chức năng</h2>
-  {% for case in test_cases %}
-  <article>
-    <h4>{{ case.name }}</h4>
-    <p class="muted" style="margin:.1rem 0 .6rem">Nguồn: {{ case.get_source_display }} · Đã duyệt:
-      {% if case.approved %}<span class="step-ok">Có</span>{% else %}<span class="step-bad">Không</span>{% endif %}</p>
-    <ol style="margin:.2rem 0 .5rem;padding-left:1.2rem">{% for step in case.steps %}<li>{{ step.action }} — <span class="muted">{{ step.expected }}</span></li>{% endfor %}</ol>
-    <p style="margin:0">{{ case.expected_result }}</p>
-  </article>
-  {% empty %}<p class="muted">Chưa có test case.</p>{% endfor %}
-</section>
-
-{% else %}
 <section>
   <div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-bottom:.3rem">
     <h2 style="margin:0"><i class="bi bi-hdd-network" style="color:var(--brand)"></i> Kiểm thử bảo mật qua Kali</h2>
@@ -56,35 +36,36 @@
       <div>
         <label>Chế độ</label>
         <select name="mode">
-          <option value="pipeline">Pipeline cố định (ổn định — khuyên demo)</option>
-          <option value="agent">Agent LLM tự chọn tool</option>
+          <option value="checklist">Checklist 7 mục (ổn định — khuyên dùng)</option>
         </select>
       </div>
     </div>
     <label>URL cụ thể — kèm <code>?param</code> để test SQLi/XSS <span class="muted">(tùy chọn)</span></label>
-    <input type="text" name="url" placeholder="http://127.0.0.1/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit">
+    <input type="text" name="url" placeholder="http://target-host/page?param=value">
     <label>Cookie phiên — cho sqlmap sau đăng nhập <span class="muted">(tùy chọn)</span></label>
-    <input type="text" name="cookie" placeholder="PHPSESSID=...; security=low">
+    <input type="text" name="cookie" placeholder="session_id=...; token=...">
 
     <details class="auth-box">
-      <summary><i class="bi bi-robot"></i> Để Agent tự đăng nhập lấy cookie <span class="muted">(thay cho cookie thủ công)</span></summary>
+      <summary><i class="bi bi-box-arrow-in-right"></i> Tự đăng nhập lấy cookie <span class="muted">(thay cho cookie thủ công)</span></summary>
       <div class="auth-body">
         <div class="grid2">
           <div>
             <label>URL trang đăng nhập</label>
-            <input type="text" name="login_url" placeholder="http://127.0.0.1:4280/login.php">
+            <input type="text" name="login_url" placeholder="http://target-host:port/login">
           </div>
           <div>
-            <label>Cookie bảo mật đặt sẵn sau đăng nhập <span class="muted">(DVWA)</span></label>
-            <input type="text" name="sec_cookie" value="security=low" placeholder="security=low">
+            <label>Cookie đặt thêm trước khi quét <span class="muted">(tùy chọn)</span></label>
+            <input type="text" name="sec_cookie" value="" placeholder="key=value; key2=value2">
           </div>
         </div>
-        <label>Mục tiêu đăng nhập <span class="muted">(ngôn ngữ tự nhiên)</span></label>
-        <input type="text" name="login_goal" placeholder="Điền admin vào Username, password vào Password, bấm Login; thành công nếu có 'Logout'">
-        <label>Điều hướng sau đăng nhập <span class="muted">(chỉ dùng khi KHÔNG điền "URL cụ thể" ở trên)</span></label>
-        <input type="text" name="sec_prompt" placeholder="Vào mục SQL Injection">
+        <div class="grid2">
+          <div><label>Username</label><input type="text" name="login_user" placeholder="admin"></div>
+          <div><label>Password</label><input type="text" name="login_pass" placeholder="password"></div>
+        </div>
+        <label>Prompt bảo mật <span class="muted">(tùy chọn — chọn mục checklist, vd: sql injection, xss)</span></label>
+        <input type="text" name="sec_prompt" placeholder="Để trống = quét tất cả 7 mục">
         <label class="chk"><input type="checkbox" name="confirm_authorized"> Tôi xác nhận được phép kiểm thử mục tiêu lab này.</label>
-        <p class="hint"><i class="bi bi-info-circle"></i> Nếu điền "URL cụ thể", Agent đi <strong>thẳng</strong> tới trang đó bằng phiên đã đăng nhập (tin cậy hơn để model tự bấm menu) và đặt sẵn cookie bảo mật, rồi feed cookie vào sqlmap/dalfox để quét vùng sau xác thực.</p>
+        <p class="hint"><i class="bi bi-info-circle"></i> Đăng nhập bằng form POST tự động, lấy cookie phiên rồi chạy checklist 7 mục. Nếu điền "URL cụ thể" ở trên, quét trang đó; nếu không, dùng trang sau đăng nhập.</p>
       </div>
     </details>
 
@@ -152,46 +133,41 @@
       btn.disabled=false; btn.innerHTML=old;
       if(!d.ok && d.error){out.innerHTML='<div class="auth-info warn"><strong class="step-bad">Lỗi:</strong> '+esc(d.error)+'</div>';return;}
       var s=d.summary||{};
-      var html='<h4><i class="bi bi-clipboard-data"></i> Kết quả ('+esc(d.mode)+') — '+esc(d.target)+'</h4>';
+      var html='<h4><i class="bi bi-clipboard-data"></i> Kết quả checklist — '+esc(d.target)+'</h4>';
       if(d.auth){var a=d.auth;
-        var cls=a.authenticated?'auth-info':'auth-info warn';
-        var head=a.authenticated?'<i class="bi bi-shield-lock-fill"></i> ĐÃ xác thực (vào được vùng gated)'
-                                :'<i class="bi bi-shield-exclamation"></i> CHƯA chắc đã xác thực';
+        var cls=a.login_ok?'auth-info':'auth-info warn';
+        var head=a.login_ok?'<i class="bi bi-shield-lock-fill"></i> Đăng nhập thành công'
+                           :'<i class="bi bi-shield-exclamation"></i> Đăng nhập chưa chắc thành công';
         html+='<div class="'+cls+'"><strong>'+head+'</strong>'
             +'<div style="margin-top:.35rem;font-size:.88rem">'
-            +'Agent login: <strong>'+esc(a.login_status)+'</strong>'
-            +(a.login_by_objective?' <span class="muted">(xác nhận khách quan)</span>':'')
-            +(a.login_note?' <span class="muted" title="'+esc(a.login_note)+'">ⓘ</span>':'')+' · '
-            +'Vào vùng sau đăng nhập: <strong>'+esc(a.nav_status)+'</strong> · '
-            +(a.cookies||0)+' cookie '+(a.cookie_used?'(đã dùng để quét)':'(không có)')
+            +(a.n_cookies||0)+' cookie '+(a.cookie_used?'(đã dùng để quét)':'(không có)')
             +(a.sec_cookie?' · bảo mật: <code>'+esc(a.sec_cookie)+'</code>':'')
+            +(a.note?' · <span class="muted">'+esc(a.note)+'</span>':'')
             +(a.scan_url?'<br><span class="muted">Quét trang: <code>'+esc(a.scan_url)+'</code></span>':'')
             +'</div></div>';}
-      html+='<div class="sumbar"><span class="muted">Tool chạy:</span> <strong>'+esc(s.tools_run)+'</strong>'
-          +' <span class="muted">· Phát hiện:</span> <strong>'+esc(s.total)+'</strong> &nbsp;'
-          +'<span class="sev sev-Critical">C '+(s.Critical||0)+'</span>'
-          +'<span class="sev sev-High">H '+(s.High||0)+'</span>'
-          +'<span class="sev sev-Medium">M '+(s.Medium||0)+'</span>'
-          +'<span class="sev sev-Low">L '+(s.Low||0)+'</span>'
-          +'<span class="sev sev-Info">I '+(s.Info||0)+'</span></div>';
+      html+='<div class="sumbar"><span class="muted">Mục kiểm:</span> <strong>'+esc(s.total)+'</strong>'
+          +' <span class="muted">· DETECTED:</span> <strong>'+(s.DETECTED||0)+'</strong>'
+          +' <span class="muted">· NOT_DETECTED:</span> '+(s.NOT_DETECTED||0)
+          +' <span class="muted">· INSUFFICIENT:</span> '+(s.INSUFFICIENT_EVIDENCE||0)
+          +' <span class="muted">· ERROR:</span> '+(s.EXECUTION_ERROR||0)+'</div>';
       var asf=d.attack_surface||[];
       if(asf.length){html+='<details style="margin:.4rem 0"><summary style="cursor:pointer;font-weight:600"><i class="bi bi-bullseye"></i> Bề mặt tấn công: '+asf.length+' URL có tham số</summary><ul style="margin:.4rem 0">';
         asf.forEach(function(u){html+='<li><code>'+esc(u)+'</code></li>';});html+='</ul></details>';}
-      html+='<table><tr><th>Tool</th><th style="width:70px">KQ</th><th>Phát hiện</th></tr>';
-      (d.steps||[]).forEach(function(st){
-        var det='';
-        (st.findings||[]).forEach(function(f){
-          det+='<div style="margin:.25rem 0"><span class="sev sev-'+esc(f.severity||'Info')+'">'+esc(f.severity)+'</span> '
-              +'<strong>'+esc(f.title)+'</strong>: '+esc(f.description)+'</div>';
-        });
-        html+='<tr><td><strong>'+esc(st.tool)+'</strong><br><small class="muted">'+esc(st.title)+'</small></td>'
-            +'<td class="'+(st.ok?'step-ok':'step-bad')+'">'+(st.ok?'<i class="bi bi-check-lg"></i> OK':'<i class="bi bi-dash-lg"></i>')+'</td>'
-            +'<td>'+(st.n_findings||0)+(det?'<details style="margin-top:.3rem"><summary style="cursor:pointer">chi tiết</summary>'+det+'</details>':'')+'</td></tr>';
+      html+='<table><tr><th>Mục kiểm tra</th><th>Công cụ</th><th>Trạng thái</th><th>Bằng chứng</th></tr>';
+      (d.checklist||[]).forEach(function(it){
+        var stCls={'DETECTED':'step-bad','NOT_DETECTED':'step-ok','INSUFFICIENT_EVIDENCE':'step-warn','EXECUTION_ERROR':'step-bad'};
+        html+='<tr><td><strong>'+esc(it.name)+'</strong><br><small class="muted">'+esc(it.owasp)+'</small></td>'
+            +'<td><code>'+esc(it.tool)+'</code></td>'
+            +'<td class="'+(stCls[it.status]||'')+'">'+esc(it.status)+(it.severity?' <span class="sev sev-'+esc(it.severity)+'">'+esc(it.severity)+'</span>':'')+'</td>'
+            +'<td style="font-size:.85rem">'+esc((it.evidence||'').substring(0,300))
+            +(it.command?'<details style="margin-top:.3rem"><summary style="cursor:pointer;font-size:.8rem">lệnh</summary><code style="font-size:.75rem;word-break:break-all">'+esc(it.command)+'</code></details>':'')
+            +'</td></tr>';
       });
       html+='</table>';
       var cv=d.cve_stats;
       if(cv && !cv.error){html+='<p style="margin-top:.8rem"><i class="bi bi-diagram-3" style="color:var(--brand)"></i> <strong>Đối chiếu CVE (RAG):</strong> '+cv.with_cve+'/'+cv.services+' dịch vụ dính CVE · '+cv.total_cve+' CVE khớp (đã lọc chống bịa).</p>';}
       else if(cv && cv.error){html+='<p class="muted" style="margin-top:.8rem"><small>Đối chiếu CVE: '+esc(cv.error)+'</small></p>';}
+      if(d.ai_analysis){html+='<div style="background:rgba(10,17,32,.6);border:1px solid var(--line);border-radius:10px;padding:.9rem 1rem;margin-top:.8rem;white-space:pre-line"><strong><i class="bi bi-robot" style="color:var(--brand)"></i> Phân tích AI</strong>\n'+esc(d.ai_analysis)+'</div>';}
       if(d.save_error){html+='<div class="auth-info warn step-bad">Không lưu được vào DB: '+esc(d.save_error)+'</div>';}
       if(d.scan_url){html+='<p style="margin-top:.8rem"><a class="btn" style="display:inline-block" href="'+d.scan_url+'"><i class="bi bi-box-arrow-up-right"></i> Xem chi tiết scan #'+esc(d.scan_id)+' (đã lưu DB)</a></p>';}
       out.innerHTML=html;
@@ -201,5 +177,4 @@
   });
 })();
 </script>
-{% endif %}
 {% endblock %}

@@ -6,7 +6,7 @@ import requests
 from django.conf import settings
 from django.db import transaction
 from django.core.exceptions import ValidationError
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib import messages
 from django.utils import timezone
@@ -14,84 +14,33 @@ from django.shortcuts import get_object_or_404, render
 from analyzer.models import TargetAsset, Service, SecurityFinding
 from django.views.decorators.http import require_POST
 from analyzer.cve_matcher import run_nmap_cve_pipeline
-from .models import (TestProject, FunctionalTestCase, FunctionalTestRun, TestStepResult,
-                     SecurityScan, TargetAsset, Service, SecurityFinding)
+from .models import (TestProject, SecurityScan, TargetAsset, Service, SecurityFinding)
 from .forms import NmapImportForm, ProjectForm
 from .parse_nmap import parse_nmap_xml
 from .analysis import DEFENSIVE_RULES, analyze_scan, plain_text
 
 
 # ---------------------------------------------------------------------------
-# Trang chủ hợp nhất: Dự án + Kiểm thử chức năng + Trinh sát bảo mật
+# Trang chủ hợp nhất: Dự án + Kiểm thử bảo mật
 # ---------------------------------------------------------------------------
 
-DEMO_ACTIONS = {'run_agent', 'run_security', 'run_auth_scan'}
+DEMO_ACTIONS = {'run_security', 'run_auth_scan', 'run_noauth_scan',
+                 'run_cookie_scan'}
 
 
 def _demo_defaults():
     return {
-        'target_url': 'http://127.0.0.1:4280/login.php',
-        'user_requirement': ('Điền admin vào ô Username, password vào ô Password, bấm Login; '
-                             'xác nhận đăng nhập thành công khi trang có chữ Logout'),
-        'func_results': None,
+        'target_url': '',
         'sec_report': None,
-        'saved_run_id': None,
-        'save_error': None,
-        'login_url': 'http://127.0.0.1:4280/login.php',
-        'login_goal': ('Điền admin vào ô Username, password vào ô Password, bấm Login; '
-                       'xác nhận đăng nhập thành công khi trang có chữ Logout'),
-        'sec_prompt': 'Vào mục SQL Injection và kiểm tra lỗ hổng SQLi',
+        'login_url': '',
+        'login_user': '',
+        'login_pass': '',
+        'sec_prompt': '',
     }
 
 
-def _save_functional_run(target_url, user_requirement, test_cases, func_results, model_name):
-    """Nối pipeline demo vào DB Django: lưu kịch bản + lần chạy + từng bước."""
-    project, _ = TestProject.objects.get_or_create(
-        target_url=target_url or '',
-        defaults={'name': f"Demo: {target_url or 'không rõ URL'}"},
-    )
-    case = FunctionalTestCase.objects.create(
-        project=project,
-        name=(user_requirement or 'Kịch bản AI')[:255],
-        steps=test_cases or [],
-        expected_result='',
-        source=FunctionalTestCase.Source.AI,
-        approved=True,
-    )
-    overall = (
-        FunctionalTestRun.Status.PASS
-        if func_results and all(r.get('status') == 'PASS' for r in func_results)
-        else FunctionalTestRun.Status.FAIL
-    )
-    run = FunctionalTestRun.objects.create(
-        test_case=case,
-        status=overall,
-        model_name=model_name or '',
-        started_at=timezone.now(),
-        finished_at=timezone.now(),
-    )
-    for index, res in enumerate(func_results or [], start=1):
-        step_status = (
-            TestStepResult.Status.PASS
-            if res.get('status') == 'PASS'
-            else TestStepResult.Status.FAIL
-        )
-        TestStepResult.objects.create(
-            run=run,
-            step_no=index,
-            action=str(res.get('action', '')),
-            tool='browser_mcp',
-            input={'value': res.get('value', ''), 'expected': res.get('expected', '')},
-            result={'detail': res.get('detail', ''), 'status': res.get('status', '')},
-            screenshot=str(res.get('evidence', '')),
-            status=step_status,
-            duration_ms=res.get('duration_ms'),
-        )
-    return run
-
-
 def _demo_dashboard(request, action_type):
-    """Xử lý các tab demo (chức năng / bảo mật) trên trang chủ hợp nhất."""
+    """Xử lý các tab demo (bảo mật) trên trang chủ hợp nhất."""
     context = {
         'form': ProjectForm(),
         'projects': TestProject.objects.order_by('-created_at'),
@@ -100,34 +49,40 @@ def _demo_dashboard(request, action_type):
     target_url = request.POST.get('target_url', context['target_url'])
     context['target_url'] = target_url
 
-    if action_type == 'run_agent':
-        context['active_tab'] = 'functional'
-        goal = request.POST.get('user_requirement', '')
-        if goal:
-            context['user_requirement'] = goal
-        func_results, run_status = _run_agent(target_url, goal or 'Kiểm thử truy cập trang')
-        context['func_results'] = func_results
-        context['agent_mode'] = True
-        context['agent_status'] = run_status
-        try:
-            run = _save_functional_run(target_url, goal, [], func_results, settings.OLLAMA_MODEL)
-            context['saved_run_id'] = run.pk
-        except Exception as exc:
-            context['save_error'] = str(exc)
-
-    elif action_type == 'run_security':
+    if action_type == 'run_security':
         from core_agent.security_engine import SecurityTestEngine
         context['active_tab'] = 'security'
         engine = SecurityTestEngine()
         context['sec_report'] = engine.run_security_scan(target_url=target_url)
 
+    elif action_type == 'run_noauth_scan':
+        context['active_tab'] = 'security'
+        noauth_url = request.POST.get('noauth_url', '').strip()
+        sec_prompt = request.POST.get('sec_prompt', context['sec_prompt'])
+        context['noauth_url'] = noauth_url
+        context['sec_prompt'] = sec_prompt
+        if request.POST.get('confirm_authorized') != 'on':
+            context['sec_report'] = {
+                'ai_summary': 'Bạn phải tích xác nhận được phép kiểm thử mục tiêu lab trước khi quét.',
+                'findings': [],
+            }
+        elif not noauth_url:
+            context['sec_report'] = {
+                'ai_summary': 'Vui lòng nhập URL mục tiêu cần quét.',
+                'findings': [],
+            }
+        else:
+            context['sec_report'] = _noauth_scan(noauth_url, sec_prompt)
+
     elif action_type == 'run_auth_scan':
         context['active_tab'] = 'security'
         login_url = request.POST.get('login_url', context['login_url'])
-        login_goal = request.POST.get('login_goal', context['login_goal'])
+        login_user = request.POST.get('login_user', context.get('login_user', ''))
+        login_pass = request.POST.get('login_pass', context.get('login_pass', ''))
         sec_prompt = request.POST.get('sec_prompt', context['sec_prompt'])
         context['login_url'] = login_url
-        context['login_goal'] = login_goal
+        context['login_user'] = login_user
+        context['login_pass'] = login_pass
         context['sec_prompt'] = sec_prompt
         if request.POST.get('confirm_authorized') != 'on':
             context['sec_report'] = {
@@ -135,7 +90,28 @@ def _demo_dashboard(request, action_type):
                 'findings': [],
             }
         else:
-            context['sec_report'] = _auth_agent_scan(login_url, login_goal, sec_prompt)
+            context['sec_report'] = _auth_agent_scan(login_url, login_user, login_pass, sec_prompt)
+
+    elif action_type == 'run_cookie_scan':
+        context['active_tab'] = 'security'
+        cookie_url = request.POST.get('cookie_url', '').strip()
+        cookie_str = request.POST.get('cookie_str', '').strip()
+        sec_prompt = request.POST.get('sec_prompt', context['sec_prompt'])
+        context['cookie_url'] = cookie_url
+        context['cookie_str'] = cookie_str
+        context['sec_prompt'] = sec_prompt
+        if request.POST.get('confirm_authorized') != 'on':
+            context['sec_report'] = {
+                'ai_summary': 'Bạn phải tích xác nhận được phép kiểm thử mục tiêu lab trước khi quét.',
+                'findings': [],
+            }
+        elif not cookie_url or not cookie_str:
+            context['sec_report'] = {
+                'ai_summary': 'Vui lòng nhập cả URL và cookie.',
+                'findings': [],
+            }
+        else:
+            context['sec_report'] = _cookie_scan(cookie_url, cookie_str, sec_prompt)
 
     return render(request, 'dashboard.html', context)
 
@@ -285,69 +261,267 @@ def _checklist_report(checklist):
     }
 
 
-def _auth_agent_scan(login_url, login_goal, sec_prompt):
-    """Agent đăng nhập -> điều hướng tới vùng cần test -> chạy CÔNG CỤ KALI THẬT
-    (sqlmap + dalfox) trên trang sau đăng nhập bằng cookie phiên. Nếu Kali offline
-    thì fallback quét benign nội bộ (ActiveScanner)."""
+def _noauth_scan(target_url, sec_prompt):
+    """Quét checklist KHÔNG cần đăng nhập — chạy trực tiếp trên URL công khai."""
     from urllib.parse import urlsplit
-    from analyzer.agent_runner import FunctionalAgent, cookies_to_header
-    host = urlsplit(login_url).hostname or '127.0.0.1'
-    run_id = 'authagent-' + re.sub(r'[^0-9]', '', '%.3f' % time.time())[-14:]
-    agent = FunctionalAgent(ollama_model=settings.OLLAMA_MODEL,
-                            ollama_url=settings.OLLAMA_URL, allowed_hosts=[host])
-    # Nếu "prompt" là URL -> điều hướng THẲNG (tin cậy); nếu là mô tả -> để model tự đi.
-    p = (sec_prompt or '').strip()
-    nav_url = p if p.lower().startswith(('http://', 'https://')) else None
-    try:
-        login_outcome, nav_outcome, url, cookies = agent.run_auth_security(
-            run_id, login_url, login_goal, sec_prompt,
-            nav_url=nav_url, set_cookies={'security': 'low'})
-    except Exception as exc:
-        return {'ai_summary': f'Lỗi khi đăng nhập/điều hướng bằng Agent: {exc}', 'findings': []}
-    if not url:
-        return {'ai_summary': f"Đăng nhập: {login_outcome.get('status')}; không lấy được URL sau điều hướng.",
-                'findings': []}
-
-    login_txt = (f"Đăng nhập: {login_outcome.get('status')}"
-                 + (' (xác nhận khách quan)' if login_outcome.get('status_source') == 'objective' else '')
-                 + f" | Điều hướng: {nav_outcome.get('status')} | {len(cookies)} cookie phiên.")
-    cookie = cookies_to_header(cookies, url=login_url)
-    scan_url = _to_kali_url(url)
+    scan_url = _to_kali_url(target_url)
 
     from analyzer.kali import build_registry
     reg = build_registry()
     if reg.client.health().get('error'):
-        # Kali không kết nối được -> quét benign nội bộ để vẫn có kết quả.
-        from analyzer.active_scan import ActiveScanner
-        report = ActiveScanner(cookies=cookies).scan_page(url)
-        report['ai_summary'] = (login_txt + "\n⚠️ KHÔNG kết nối được Kali ("
-                                + reg.client.base_url + ") -> dùng quét benign nội bộ.\n"
-                                + report.get('ai_summary', ''))
-        return report
+        return {'ai_summary': '⚠️ KHÔNG kết nối được Kali.', 'findings': []}
 
-    # Kali online -> chấm CHECKLIST 7 mục (tái dùng sqlmap/dalfox + nuclei/nikto/commix/
-    # engine; mỗi mục 1 tool cố định nên KHÔNG chạy trùng). AI chọn mục từ prompt; mục
-    # thiếu đầu vào/bằng chứng -> INSUFFICIENT_EVIDENCE (không bịa NOT_DETECTED).
-    from analyzer.kali.checklist import build_context, select_items, run_checklist
-    context = build_context(scan_url, url=scan_url, cookie=cookie,
-                            local_url=url, client=reg.client,
-                            login_url=_to_kali_url(login_url))
-    # Nếu trang sau điều hướng đã có tham số (?param) thì dùng luôn làm bề mặt tấn công
-    # -> cho phép nhập prompt MÔ TẢ mà không cần dán URL cụ thể.
+    from analyzer.kali.checklist import build_context, run_checklist_agent, ai_analyze_results, detect_services
+    context = build_context(scan_url, url=scan_url, cookie="",
+                            local_url=target_url, client=reg.client,
+                            login_url="")
     if urlsplit(scan_url).query and scan_url not in context.param_urls:
         context.param_urls.insert(0, scan_url)
-    items = select_items(sec_prompt)
-    checklist = run_checklist(context, items, client=reg.client)
+    checklist = run_checklist_agent(context, client=reg.client, prompt=sec_prompt)
+    services = detect_services(reg, scan_url)
 
     findings = _checklist_to_findings(checklist['items'])
+    login_txt = "Chế độ: Quét KHÔNG đăng nhập (không cookie phiên)."
     ai_summary = _checklist_summary_text(login_txt, scan_url, checklist)
+    ai_analysis = ai_analyze_results(checklist)
+    if ai_analysis:
+        ai_summary += "\n\n" + ai_analysis
     out = {'ai_summary': ai_summary, 'findings': findings,
            'checklist': checklist['items'], 'summary': checklist['summary'],
            'report': _checklist_report(checklist),
-           'selected_items': [it.id for it in items]}
+           'selected_items': [it['id'] for it in checklist['items']],
+           'agent_log': checklist.get('agent_log')}
 
-    # Lưu DB: SecurityScan + ChecklistResult (gắn vào 1 project mặc định của Dashboard).
-    # Lỗi lưu KHÔNG được chặn hiển thị kết quả cho người dùng.
+    try:
+        from django.urls import reverse
+        from analyzer.models import TestProject
+        from analyzer.kali.persist import save_checklist_result
+        host = urlsplit(target_url).hostname or target_url
+        project, _ = TestProject.objects.get_or_create(
+            name='Dashboard — Kiểm thử bảo mật sau đăng nhập',
+            defaults={'description': 'Các phiên checklist chạy từ form Dashboard '
+                                     '(tab Trinh sát & Bảo mật).'})
+        scan = save_checklist_result(project, host, 'noauth', checklist, url=scan_url,
+                                     services=services, kali_client=reg.client,
+                                     scan_url=scan_url, run_cve=True,
+                                     ai_analysis=ai_analysis, agent_log=checklist.get('agent_log'))
+        out['cve_stats'] = scan.cve_stats
+        out['scan_id'] = scan.pk
+        out['scan_detail_url'] = reverse('scan_detail', args=[scan.pk])
+    except Exception as exc:  # noqa: BLE001
+        out['save_error'] = str(exc)
+    return out
+
+
+def _cookie_scan(target_url, cookie_str, sec_prompt):
+    """Quét checklist với cookie dán thẳng — không đăng nhập, không parse form."""
+    from urllib.parse import urlsplit
+    scan_url = _to_kali_url(target_url)
+
+    from analyzer.kali import build_registry
+    reg = build_registry()
+    if reg.client.health().get('error'):
+        return {'ai_summary': '⚠️ KHÔNG kết nối được Kali.', 'findings': []}
+
+    from analyzer.kali.checklist import (build_context, run_checklist_agent,
+                                         ai_analyze_results, detect_services)
+    context = build_context(scan_url, url=scan_url, cookie=cookie_str,
+                            local_url=target_url, client=reg.client, login_url="")
+    if urlsplit(scan_url).query and scan_url not in context.param_urls:
+        context.param_urls.insert(0, scan_url)
+    checklist = run_checklist_agent(context, client=reg.client, prompt=sec_prompt)
+    services = detect_services(reg, scan_url)
+
+    findings = _checklist_to_findings(checklist['items'])
+    login_txt = f"Chế độ: Quét bằng cookie dán thẳng ({len(cookie_str.split(';'))} cookie)."
+    ai_summary = _checklist_summary_text(login_txt, scan_url, checklist)
+    ai_analysis = ai_analyze_results(checklist)
+    if ai_analysis:
+        ai_summary += "\n\n" + ai_analysis
+    out = {'ai_summary': ai_summary, 'findings': findings,
+           'checklist': checklist['items'], 'summary': checklist['summary'],
+           'report': _checklist_report(checklist),
+           'selected_items': [it['id'] for it in checklist['items']],
+           'agent_log': checklist.get('agent_log')}
+
+    try:
+        from django.urls import reverse
+        from analyzer.models import TestProject
+        from analyzer.kali.persist import save_checklist_result
+        host = urlsplit(target_url).hostname or target_url
+        project, _ = TestProject.objects.get_or_create(
+            name='Dashboard — Kiểm thử bảo mật sau đăng nhập',
+            defaults={'description': 'Các phiên checklist chạy từ form Dashboard '
+                                     '(tab Trinh sát & Bảo mật).'})
+        scan = save_checklist_result(project, host, 'cookie', checklist, url=scan_url,
+                                     services=services, kali_client=reg.client,
+                                     scan_url=scan_url, run_cve=True,
+                                     ai_analysis=ai_analysis, agent_log=checklist.get('agent_log'))
+        out['cve_stats'] = scan.cve_stats
+        out['scan_id'] = scan.pk
+        out['scan_detail_url'] = reverse('scan_detail', args=[scan.pk])
+    except Exception as exc:  # noqa: BLE001
+        out['save_error'] = str(exc)
+    return out
+
+
+def _simple_login(login_url, username, password, extra_cookies=None):
+    """Đăng nhập deterministic bằng requests — thay thế Browser Agent + LLM."""
+    from urllib.parse import urlsplit
+    import urllib3
+    urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+    s = requests.Session()
+    if extra_cookies:
+        for k, v in extra_cookies.items():
+            s.cookies.set(k, v)
+
+    try:
+        r = s.get(login_url, timeout=15, verify=False)
+        r.raise_for_status()
+    except Exception as exc:
+        return False, '', login_url, f'Không mở được trang đăng nhập: {exc}'
+
+    data = {}
+    user_set = pw_set = False
+    for m in re.finditer(r'<input\b([^>]*)/?>', r.text, re.I):
+        attrs = m.group(1)
+        nm = re.search(r'name=["\']([^"\']+)', attrs)
+        if not nm:
+            continue
+        name = nm.group(1)
+        tp = re.search(r'type=["\']([^"\']+)', attrs)
+        itype = (tp.group(1) if tp else 'text').lower()
+        vm = re.search(r'value=["\']([^"\']*)', attrs)
+        val = vm.group(1) if vm else ''
+
+        if itype == 'password' and not pw_set:
+            data[name] = password
+            pw_set = True
+        elif itype in ('text', 'email') and not user_set:
+            data[name] = username
+            user_set = True
+        elif itype == 'hidden':
+            data[name] = val
+        elif itype == 'submit':
+            data[name] = val or name
+
+    if not user_set or not pw_set:
+        return False, '', login_url, 'Không tìm thấy form username/password trên trang.'
+
+    try:
+        r = s.post(login_url, data=data, timeout=15, verify=False, allow_redirects=True)
+    except Exception as exc:
+        return False, '', login_url, f'Lỗi POST đăng nhập: {exc}'
+
+    low = r.text.lower()
+    ok = any(h in low for h in ('logout', 'log out', 'sign out', 'welcome',
+                                'dashboard', 'đăng xuất', 'my account'))
+    cookie = '; '.join(f'{c.name}={c.value}' for c in s.cookies)
+    note = '' if ok else 'Không tìm thấy dấu hiệu đăng nhập thành công trên trang.'
+    return ok, cookie, r.url, note
+
+
+def _agent_login_nav(login_url, username, password, sec_prompt, nav_url):
+    """AI Agent (Playwright + LLM) đăng nhập rồi ĐIỀU HƯỚNG tùy ý tới vùng cần quét.
+
+    Trả (cookie, final_url, login_txt, agent_steps) khi lấy được cookie + URL;
+    None nếu agent lỗi/không ra kết quả -> để caller lùi về _simple_login."""
+    from urllib.parse import urlsplit
+    try:
+        from analyzer.agent_runner import FunctionalAgent, cookies_to_header
+    except Exception:
+        return None
+
+    host = urlsplit(login_url).hostname or '127.0.0.1'
+    run_id = 'authagent-' + re.sub(r'[^0-9]', '', '%.3f' % time.time())[-14:]
+    login_goal = (f"Điền {username} vào ô Username, {password} vào ô Password, bấm Login; "
+                  "xác nhận đăng nhập thành công khi trang có chữ Logout")
+    agent = FunctionalAgent(ollama_model=settings.OLLAMA_MODEL,
+                            ollama_url=settings.OLLAMA_URL, allowed_hosts=[host])
+    try:
+        login_outcome, nav_outcome, url, cookies = agent.run_auth_security(
+            run_id, login_url, login_goal, sec_prompt,
+            nav_url=nav_url, set_cookies={'security': 'low'})
+    except Exception:
+        return None
+    if not url:
+        return None
+    cookie = cookies_to_header(cookies, url=login_url)
+    if not cookie:
+        return None
+
+    login_status = login_outcome.get('status', 'FAIL')
+    nav_status = nav_outcome.get('status', 'FAIL') if nav_outcome else 'FAIL'
+    login_txt = (f"AI Agent đăng nhập: {login_status}"
+                 + (' (xác nhận khách quan)' if login_outcome.get('status_source') == 'objective' else '')
+                 + f" | Điều hướng: {nav_status} | {len(cookies)} cookie phiên.")
+    agent_steps = [
+        {'thought': 'Đăng nhập bằng tài khoản được cấp để vào vùng sau xác thực.',
+         'action': f'Agent đăng nhập tại {login_url}', 'item': 'login', 'tool': 'browser',
+         'status': 'DONE' if login_status == 'PASS' else 'WARN',
+         'evidence': login_outcome.get('verify_note', '') or login_txt},
+        {'thought': f'Điều hướng tới vùng cần kiểm thử theo yêu cầu: “{sec_prompt}”.',
+         'action': f'Agent điều hướng tới {url}', 'item': 'nav', 'tool': 'browser',
+         'status': 'DONE' if nav_status == 'PASS' else 'WARN',
+         'evidence': f'URL sau điều hướng: {url}'},
+    ]
+    return cookie, url, login_txt, agent_steps
+
+
+def _auth_agent_scan(login_url, username, password, sec_prompt):
+    """AI Agent đăng nhập + điều hướng (Playwright/LLM) rồi chạy checklist Kali.
+    Agent lỗi -> lùi về đăng nhập deterministic (_simple_login)."""
+    from urllib.parse import urlsplit
+
+    p = (sec_prompt or '').strip()
+    nav_url = p if p.lower().startswith(('http://', 'https://')) else None
+
+    agent_steps = []
+    agent_res = _agent_login_nav(login_url, username, password, sec_prompt, nav_url)
+    if agent_res is not None:
+        cookie, final_url, login_txt, agent_steps = agent_res
+    else:
+        ok, cookie, final_url, note = _simple_login(login_url, username, password)
+        if not cookie:
+            return {'ai_summary': f'Đăng nhập thất bại (agent lẫn requests): {note}',
+                    'findings': []}
+        login_txt = (f"Đăng nhập (dự phòng requests): {'OK' if ok else 'CẢNH BÁO'} | "
+                     f"{len(cookie.split(';'))} cookie.")
+        if note:
+            login_txt += f" ({note})"
+
+    scan_url = _to_kali_url(nav_url or final_url)
+    host = urlsplit(login_url).hostname or '127.0.0.1'
+
+    from analyzer.kali import build_registry
+    reg = build_registry()
+    if reg.client.health().get('error'):
+        return {'ai_summary': login_txt + '\n⚠️ KHÔNG kết nối được Kali.', 'findings': []}
+
+    from analyzer.kali.checklist import (build_context, run_checklist_agent,
+                                         ai_analyze_results, detect_services)
+    context = build_context(scan_url, url=scan_url, cookie=cookie,
+                            local_url=nav_url or final_url, client=reg.client,
+                            login_url=_to_kali_url(login_url))
+    if urlsplit(scan_url).query and scan_url not in context.param_urls:
+        context.param_urls.insert(0, scan_url)
+    checklist = run_checklist_agent(context, client=reg.client, prompt=sec_prompt)
+    services = detect_services(reg, scan_url)
+
+    findings = _checklist_to_findings(checklist['items'])
+    ai_summary = _checklist_summary_text(login_txt, scan_url, checklist)
+    ai_analysis = ai_analyze_results(checklist)
+    if ai_analysis:
+        ai_summary += "\n\n" + ai_analysis
+    # Nhật ký agent = bước đăng nhập/điều hướng (nếu dùng AI Agent) + bước chọn/chạy mục.
+    full_log = list(agent_steps) + list(checklist.get('agent_log') or [])
+    out = {'ai_summary': ai_summary, 'findings': findings,
+           'checklist': checklist['items'], 'summary': checklist['summary'],
+           'report': _checklist_report(checklist),
+           'selected_items': [it['id'] for it in checklist['items']],
+           'agent_log': full_log}
+
     try:
         from django.urls import reverse
         from analyzer.models import TestProject
@@ -356,7 +530,11 @@ def _auth_agent_scan(login_url, login_goal, sec_prompt):
             name='Dashboard — Kiểm thử bảo mật sau đăng nhập',
             defaults={'description': 'Các phiên checklist chạy từ form Dashboard '
                                      '(tab Trinh sát & Bảo mật).'})
-        scan = save_checklist_result(project, host, 'auth', checklist, url=scan_url)
+        scan = save_checklist_result(project, host, 'auth', checklist, url=scan_url,
+                                     services=services, kali_client=reg.client,
+                                     scan_url=scan_url, run_cve=True,
+                                     ai_analysis=ai_analysis, agent_log=full_log)
+        out['cve_stats'] = scan.cve_stats
         out['scan_id'] = scan.pk
         out['scan_detail_url'] = reverse('scan_detail', args=[scan.pk])
     except Exception as exc:  # noqa: BLE001
@@ -364,28 +542,10 @@ def _auth_agent_scan(login_url, login_goal, sec_prompt):
     return out
 
 
-def _run_agent(target_url, goal):
-    """Chạy tác tử LLM + browser_tools MCP, trả (results, status)."""
-    from urllib.parse import urlsplit
-    from analyzer.agent_runner import FunctionalAgent
-
-    host = urlsplit(target_url).hostname or '127.0.0.1'
-    run_id = 'agent-' + re.sub(r'[^0-9]', '', '%.3f' % time.time())[-14:]
-    agent = FunctionalAgent(ollama_model=settings.OLLAMA_MODEL,
-                            ollama_url=settings.OLLAMA_URL, allowed_hosts=[host])
-    try:
-        outcome = agent.run(run_id, target_url, goal)
-        return outcome.get('results', []), outcome.get('status', 'FAIL')
-    except Exception as exc:
-        return ([{'step_id': 1, 'action': 'agent', 'value': target_url,
-                  'expected': goal, 'status': 'FAIL',
-                  'detail': f'Lỗi chạy agent: {exc}', 'evidence': ''}], 'FAIL')
-
-
 def dashboard_view(request):
     action_type = request.POST.get('action_type') if request.method == 'POST' else None
 
-    # Nhánh demo (kiểm thử chức năng / bảo mật)
+    # Nhánh demo (kiểm thử bảo mật)
     if action_type in DEMO_ACTIONS:
         return _demo_dashboard(request, action_type)
 
@@ -405,15 +565,14 @@ def dashboard_view(request):
                   status=400 if request.method == 'POST' else 200)
 
 
-def project_context(project, import_form=None, tab='functional'):
+def project_context(project, import_form=None):
     return {'project': project, 'import_form': import_form or NmapImportForm(),
-            'tab': tab, 'test_cases': project.test_cases.all(), 'scans': project.scans.all()}
+            'scans': project.scans.all()}
 
 
 def project_detail(request, project_id):
     project = get_object_or_404(TestProject, pk=project_id)
-    tab = 'security' if request.GET.get('tab') == 'security' else 'functional'
-    return render(request, 'project_detail.html', project_context(project, tab=tab))
+    return render(request, 'project_detail.html', project_context(project))
 
 
 @require_POST
@@ -430,7 +589,7 @@ def project_import_nmap(request, project_id):
             return redirect('scan_detail', scan_id=scan.pk)
     messages.error(request, 'Không thể nhập file Nmap. Vui lòng kiểm tra lỗi bên dưới.')
     return render(request, 'project_detail.html',
-                  project_context(project, form, 'security'), status=400)
+                  project_context(project, form), status=400)
 
 
 def scan_detail(request, scan_id):
@@ -440,6 +599,16 @@ def scan_detail(request, scan_id):
     return render(request, 'scan_detail.html', {
         'scan': scan, 'assets': assets, 'findings_without_service': findings_without_service,
     })
+
+
+def scan_report_md(request, scan_id):
+    """Xuất BÁO CÁO Markdown (.md) cho một scan checklist — AI tổng hợp, tải về."""
+    scan = get_object_or_404(SecurityScan, pk=scan_id)
+    from analyzer.report_md import build_markdown_report
+    md = build_markdown_report(scan)
+    resp = HttpResponse(md, content_type="text/markdown; charset=utf-8")
+    resp["Content-Disposition"] = f'attachment; filename="bao_cao_scan_{scan.pk}.md"'
+    return resp
 
 
 @require_POST
@@ -503,42 +672,48 @@ def kali_status(request):
     return JsonResponse({'ok': ok, 'url': client.base_url, 'health': health})
 
 
-def _shape_result(result):
-    """Rút gọn dict kết quả orchestrator thành payload JSON cho UI."""
-    steps = [{
-        'tool': s['tool'], 'title': s['title'], 'ok': s['ok'],
-        'n_findings': s['n_findings'],
-        'findings': [{
-            'severity': f.get('severity', 'Info'),
-            'title': f.get('title', ''),
-            'description': (f.get('description') or '')[:400],
-        } for f in s['findings']],
-    } for s in result['steps']]
-    return {
-        'ok': result.get('ok', False), 'lab': result.get('lab', True),
-        'mode': result.get('mode'), 'target': result.get('target'),
-        'url': result.get('url'), 'summary': result['summary'],
-        'attack_surface': (result.get('attack_surface') or [])[:25],
-        'steps': steps, 'error': result.get('error'),
-    }
-
-
 def _run_and_save(project, target, url, cookie, mode):
-    """Chạy orchestrator, LƯU vào DB (SecurityScan) rồi trả payload kèm link scan."""
+    """Chạy checklist Kali, LƯU vào DB rồi trả payload JSON cho UI."""
+    from urllib.parse import urlsplit
     from django.urls import reverse
-    from analyzer.kali.orchestrator import run_pipeline, run_agent
-    from analyzer.kali.persist import save_orchestrator_result
-    runner = run_agent if mode == 'agent' else run_pipeline
-    result = runner(target, url=url, cookie=cookie)
-    payload = _shape_result(result)
-    if result.get('lab', True):
-        try:
-            scan = save_orchestrator_result(project, result)
-            payload['scan_id'] = scan.pk
-            payload['scan_url'] = reverse('scan_detail', args=[scan.pk])
-            payload['cve_stats'] = getattr(scan, 'cve_stats', None)
-        except Exception as exc:  # noqa: BLE001
-            payload['save_error'] = str(exc)
+    from analyzer.kali import build_registry
+    from analyzer.kali.checklist import (build_context, run_checklist_agent,
+                                         ai_analyze_results, detect_services)
+    from analyzer.kali.persist import save_checklist_result
+
+    scan_url = _to_kali_url(url or f"http://{target}")
+    local_url = url or f"http://{target}"
+    host = urlsplit(scan_url).hostname or target
+
+    reg = build_registry()
+    if reg.client.health().get('error'):
+        return {'ok': False, 'error': 'KHÔNG kết nối được Kali.'}
+
+    context = build_context(scan_url, url=scan_url, cookie=cookie,
+                            local_url=local_url, client=reg.client)
+    if url and urlsplit(scan_url).query and scan_url not in context.param_urls:
+        context.param_urls.insert(0, scan_url)
+    checklist = run_checklist_agent(context, client=reg.client, prompt='')
+    services = detect_services(reg, scan_url)
+
+    ai_analysis = ai_analyze_results(checklist)
+    payload = {
+        'ok': True, 'lab': True, 'target': host,
+        'summary': checklist['summary'],
+        'checklist': checklist['items'],
+        'attack_surface': (checklist.get('param_urls') or [])[:25],
+        'ai_analysis': ai_analysis,
+    }
+    try:
+        scan = save_checklist_result(project, host, 'pentest', checklist, url=scan_url,
+                                     services=services, kali_client=reg.client,
+                                     scan_url=scan_url, run_cve=True,
+                                     ai_analysis=ai_analysis, agent_log=checklist.get('agent_log'))
+        payload['cve_stats'] = scan.cve_stats
+        payload['scan_id'] = scan.pk
+        payload['scan_url'] = reverse('scan_detail', args=[scan.pk])
+    except Exception as exc:  # noqa: BLE001
+        payload['save_error'] = str(exc)
     return payload
 
 
@@ -554,55 +729,33 @@ def _parse_cookie_pairs(raw):
     return out
 
 
-def _run_auth_pentest(project, login_url, login_goal, sec_prompt, target, url, mode,
-                      sec_cookie='security=low'):
-    """Nối trọn luồng: Agent tự đăng nhập -> điều hướng THẲNG tới trang quét bằng
-    phiên đã xác thực (đặt sẵn cookie bảo mật, vd DVWA security=low) -> lấy cookie
-    phiên -> chạy pipeline Kali (sqlmap/dalfox...) trên vùng SAU đăng nhập, lưu DB."""
-    from urllib.parse import urlsplit
-    from analyzer.agent_runner import FunctionalAgent, cookies_to_header
-    lu = urlsplit(login_url)
-    host = lu.hostname or '127.0.0.1'
-    # Trang cần quét nằm trên host Kali (KALI_LAB_HOST), nhưng agent phải MỞ nó
-    # trên host ĐĂNG NHẬP (vd 127.0.0.1) để dùng đúng phiên -> ánh xạ path sang host login.
-    nav_url = None
-    if url:
-        su = urlsplit(url)
-        nav_url = f"{lu.scheme}://{lu.netloc}{su.path}" + (f"?{su.query}" if su.query else '')
-    set_cookies = _parse_cookie_pairs(sec_cookie)
-    run_id = 'authpentest-' + re.sub(r'[^0-9]', '', '%.3f' % time.time())[-14:]
-    agent = FunctionalAgent(ollama_model=settings.OLLAMA_MODEL,
-                            ollama_url=settings.OLLAMA_URL, allowed_hosts=[host])
-    login_outcome, nav_outcome, auth_url, cookies = agent.run_auth_security(
-        run_id, login_url, login_goal, sec_prompt,
-        nav_url=nav_url, set_cookies=set_cookies)
-    scan_url = url or auth_url                       # ưu tiên URL chỉ định, nếu không dùng trang sau điều hướng
-    # Lọc cookie theo HOST ĐĂNG NHẬP (nơi cookie được tạo), không theo host quét:
-    # trong lab agent đăng nhập qua 127.0.0.1 còn Kali quét qua KALI_LAB_HOST.
-    cookie = cookies_to_header(cookies, url=login_url)
+def _run_auth_pentest(project, login_url, login_user, login_pass, sec_prompt,
+                      target, url, mode, sec_cookie=''):
+    """Đăng nhập bằng requests + chạy checklist Kali cho project detail page."""
+    extra_cookies = _parse_cookie_pairs(sec_cookie)
+    ok, cookie, final_url, note = _simple_login(login_url, login_user, login_pass,
+                                                extra_cookies=extra_cookies)
+    if not cookie:
+        return {'ok': False, 'error': f'Đăng nhập thất bại: {note}'}
+
+    scan_url = url or final_url
     payload = _run_and_save(project, target, scan_url, cookie, mode)
-    # Khi đi thẳng tới trang gated mà KHÔNG bị đẩy về login -> chứng minh đã xác thực,
-    # kể cả khi self-verdict đăng nhập của model (7B) báo FAIL nhầm.
-    authenticated = bool(nav_url) and nav_outcome.get('status') == 'PASS'
     payload['auth'] = {
-        'login_status': login_outcome.get('status'),
-        'login_verified': login_outcome.get('verified_login', False),
-        'login_note': login_outcome.get('verify_note', ''),
-        'login_by_objective': login_outcome.get('status_source') == 'objective',
-        'nav_status': nav_outcome.get('status'),
-        'authenticated': authenticated,
-        'auth_url': auth_url, 'scan_url': scan_url, 'nav_url': nav_url,
-        'cookies': len(cookies), 'cookie_used': bool(cookie),
-        'sec_cookie': '; '.join(f'{k}={v}' for k, v in set_cookies.items()),
+        'login_ok': ok,
+        'n_cookies': len(cookie.split(';')),
+        'cookie_used': bool(cookie),
+        'scan_url': scan_url,
+        'sec_cookie': sec_cookie,
+        'note': note,
     }
     return payload
 
 
 @require_POST
 def project_pentest(request, project_id):
-    """Chạy orchestrator qua Kali cho một project, lưu DB rồi trả JSON cho UI.
+    """Chạy checklist Kali cho một project, lưu DB rồi trả JSON cho UI.
 
-    Nếu POST có 'login_url': Agent tự đăng nhập trước, lấy cookie phiên rồi quét
+    Nếu POST có 'login_url': đăng nhập bằng requests trước, lấy cookie phiên rồi quét
     vùng sau xác thực bằng phiên đó (cần tích 'confirm_authorized')."""
     project = get_object_or_404(TestProject, pk=project_id)
     target = (request.POST.get('target') or project.target_url or '').strip()
@@ -618,10 +771,12 @@ def project_pentest(request, project_id):
             if request.POST.get('confirm_authorized') != 'on':
                 return JsonResponse({'ok': False,
                     'error': 'Phải xác nhận được phép kiểm thử trước khi đăng nhập & quét.'}, status=400)
-            login_goal = (request.POST.get('login_goal') or '').strip()
-            sec_cookie = (request.POST.get('sec_cookie') or 'security=low').strip()
+            login_user = (request.POST.get('login_user') or 'admin').strip()
+            login_pass = (request.POST.get('login_pass') or 'password').strip()
+            sec_cookie = (request.POST.get('sec_cookie') or '').strip()
             return JsonResponse(_run_auth_pentest(
-                project, login_url, login_goal, sec_prompt, target, url, mode, sec_cookie=sec_cookie))
+                project, login_url, login_user, login_pass, sec_prompt,
+                target, url, mode, sec_cookie=sec_cookie))
         return JsonResponse(_run_and_save(project, target, url, cookie, mode))
     except Exception as exc:  # noqa: BLE001
         return JsonResponse({'ok': False, 'error': f'Lỗi khi chạy: {exc}'}, status=500)

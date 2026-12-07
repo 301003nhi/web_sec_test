@@ -116,6 +116,17 @@ class InterpretTests(SimpleTestCase):
                "raw": "all tested parameters are not injectable", "ok": False}
         self.assertEqual(c.interpret(_item("sqli"), res)[0], S.NOT_DETECTED)
 
+    def test_nikto_unreachable_is_error_not_detected(self):
+        # Regression: nikto "No web server found" (tunnel tắt) KHÔNG được chấm DETECTED.
+        res = {"findings": [{"severity": "Low", "title": "Dấu hiệu (nikto)",
+                             "description": "No web server found on 127.0.0.1:4280"}],
+               "raw": "+ No web server found on 127.0.0.1:4280", "ok": True}
+        self.assertEqual(c.interpret(_item("server_misconfig"), res)[0], S.ERROR)
+
+    def test_severity_unable_to_connect_is_error(self):
+        res = {"findings": [], "raw": "ERROR: Unable to connect to 127.0.0.1:4280", "ok": False}
+        self.assertEqual(c.interpret(_item("sqli"), res)[0], S.ERROR)
+
     def test_nuclei_tpl_timeout_is_error(self):
         res = {"findings": [], "timed_out": True}
         self.assertEqual(c.interpret(_item("missing_headers"), res)[0], S.ERROR)
@@ -139,15 +150,109 @@ class SelectItemsTests(SimpleTestCase):
     def test_empty_prompt_returns_all(self):
         self.assertEqual(len(c.select_items("")), len(c.CHECKLIST))
 
-    def test_llm_pick_subset(self):
-        with patch("analyzer.kali.checklist._ask_llm",
-                   return_value={"items": ["sqli", "xss_reflected"]}):
-            got = c.select_items("kiểm tra sql injection và xss")
-        self.assertEqual([i.id for i in got], ["sqli", "xss_reflected"])
+    def test_keyword_pick_subset(self):
+        got = c.select_items("kiểm tra sql injection và xss")
+        ids = [i.id for i in got]
+        self.assertIn("sqli", ids)
+        self.assertIn("xss_reflected", ids)
 
-    def test_llm_error_returns_all(self):
-        with patch("analyzer.kali.checklist._ask_llm", side_effect=Exception("down")):
-            self.assertEqual(len(c.select_items("abc")), len(c.CHECKLIST))
+    def test_all_keyword_returns_all(self):
+        self.assertEqual(len(c.select_items("quét tất cả")), len(c.CHECKLIST))
+
+    def test_no_match_returns_all(self):
+        self.assertEqual(len(c.select_items("something unrelated")), len(c.CHECKLIST))
+
+
+class RunChecklistAgentTests(SimpleTestCase):
+    """Vòng lặp ReAct: LLM chọn mục -> _run_item chạy -> ghi nhật ký agent."""
+
+    def _ctx(self):
+        return c.ScanContext(host="127.0.0.1", scan_url="http://127.0.0.1",
+                             local_url="http://127.0.0.1",
+                             param_urls=["http://127.0.0.1/?id=1"])
+
+    def _fake_run_item(self, reg, ctx, item):
+        return (S.NOT_DETECTED, f"ev-{item.id}", item.tool, "cmd", "raw")
+
+    def test_agent_picks_then_done(self):
+        decisions = [{"item": "sqli", "reason": "prompt nói SQLi"}, {"done": True}]
+        with patch.object(c, "_ask_llm", side_effect=decisions), \
+             patch.object(c, "_run_item", self._fake_run_item):
+            out = c.run_checklist_agent(self._ctx(), client=object(), prompt="test sqli")
+        ids = [it["id"] for it in out["items"]]
+        self.assertEqual(ids, ["sqli"])
+        self.assertEqual(len(out["agent_log"]), 1)
+        self.assertEqual(out["agent_log"][0]["thought"], "prompt nói SQLi")
+        self.assertEqual(out["agent_log"][0]["status"], S.NOT_DETECTED)
+
+    def test_llm_error_falls_back_to_sequential(self):
+        with patch.object(c, "_ask_llm", side_effect=RuntimeError("ollama down")), \
+             patch.object(c, "_run_item", self._fake_run_item):
+            out = c.run_checklist_agent(self._ctx(), client=object(), prompt="x")
+        self.assertEqual(out["summary"]["total"], len(c.CHECKLIST))
+        self.assertEqual(len(out["agent_log"]), len(c.CHECKLIST))
+
+    def test_invalid_picks_fall_back_to_sequential(self):
+        with patch.object(c, "_ask_llm", side_effect=[{"item": "nope"}, {"item": "nope"}]), \
+             patch.object(c, "_run_item", self._fake_run_item):
+            out = c.run_checklist_agent(self._ctx(), client=object(), prompt="x")
+        self.assertEqual(out["summary"]["total"], len(c.CHECKLIST))
+
+    def test_no_duplicate_run_same_item(self):
+        decisions = [{"item": "sqli"}, {"item": "sqli"}, {"done": True}]
+        with patch.object(c, "_ask_llm", side_effect=decisions), \
+             patch.object(c, "_run_item", self._fake_run_item):
+            out = c.run_checklist_agent(self._ctx(), client=object(), prompt="x")
+        # Lần chọn lại 'sqli' (đã chạy) bị bỏ qua, không chạy trùng.
+        self.assertEqual([it["id"] for it in out["items"]], ["sqli"])
+
+
+class DetectServicesTests(SimpleTestCase):
+    """Nhận diện product/version từ whatweb để feed RAG CVE."""
+
+    class _Reg:
+        def __init__(self, desc):
+            self._desc = desc
+        def call(self, name, **kw):
+            return {"findings": [{"description": self._desc}]}
+
+    def test_parse_versioned_products(self):
+        reg = self._Reg("http://127.0.0.1:4280 [200 OK] Apache[2.4.49], PHP[7.4.3], "
+                        "jQuery[3.5.1], X-Powered-By[PHP/7.4.3]")
+        svc = c.detect_services(reg, "http://127.0.0.1:4280/")
+        prods = {s["product"].lower(): s["version"] for s in svc}
+        self.assertEqual(prods.get("apache"), "2.4.49")
+        self.assertEqual(prods.get("php"), "7.4.3")
+        self.assertEqual(prods.get("jquery"), "3.5.1")
+        self.assertTrue(all(s["port"] == 4280 for s in svc))
+
+    def test_ignore_non_rag_products(self):
+        reg = self._Reg("[200 OK] Bootstrap[4.0.0], HTTPServer[SomeThing/1.0]")
+        self.assertEqual(c.detect_services(reg, "http://127.0.0.1:8080/"), [])
+
+    def test_whatweb_error_returns_empty(self):
+        class Bad:
+            def call(self, *a, **k):
+                raise RuntimeError("kali down")
+        self.assertEqual(c.detect_services(Bad(), "http://127.0.0.1/"), [])
+
+
+class AsTextTests(SimpleTestCase):
+    """Ép phần tử LLM về chuỗi gọn cho báo cáo (chống in nguyên object)."""
+
+    def test_str_passthrough(self):
+        self.assertEqual(c._as_text("  hi  "), "hi")
+
+    def test_dict_description(self):
+        self.assertEqual(c._as_text({"chain_name": "X", "description": "mô tả"}), "mô tả")
+
+    def test_dict_fallback_join(self):
+        out = c._as_text({"a": "1", "b": "2"})
+        self.assertIn("a: 1", out)
+        self.assertIn("b: 2", out)
+
+    def test_list_joined(self):
+        self.assertEqual(c._as_text(["a", "b"]), "a; b")
 
 
 def _load_kali_server():
