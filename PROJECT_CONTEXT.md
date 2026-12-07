@@ -2,9 +2,36 @@
 
 > File lưu ngữ cảnh để phiên làm việc sau tiếp tục ĐÚNG vị trí đang dừng.
 > KHÔNG chứa token/mật khẩu (các bí mật nằm ở `.env`, đã .gitignore).
-> Cập nhật lần cuối: sửa xss_reflected (dalfox --url) + known_vulns (nuclei tags scoped)
-> + chuyển pipeline sang MCP (KaliMCPClient) + rebuild RAG 555 CVE
-> + verify_cves() xác minh CVE từ RAG trên mục tiêu thật qua nuclei/MCP Kali.
+> Cập nhật lần cuối: THÊM AI AGENT ReAct cho checklist (`run_checklist_agent`):
+> LLM quan sát kết quả → chọn MỤC tiếp theo → chạy công cụ Kali → chấm trạng thái,
+> lặp tới khi tự dừng; LLM lỗi → chạy tuần tự mục còn lại (dự phòng). Nhật ký agent
+> (Suy nghĩ→Hành động→Kết quả) hiển thị trên Dashboard. Tái dùng nguyên `_run_item`.
+> (Trước đó: xss_reflected dalfox --url; known_vulns nuclei tags scoped; pipeline MCP
+> KaliMCPClient; RAG CVE; verify_cves() xác minh CVE thật qua nuclei/MCP Kali.)
+
+## 0. AI AGENT ReAct (MỚI NHẤT — trọng tâm hiện tại)
+- `analyzer/kali/checklist.py::run_checklist_agent(context, items=None, client=None, prompt="", on_step=None)`:
+  vòng lặp **Suy nghĩ (LLM chọn mục qua `_agent_decide`) → Hành động (`_run_item`) → Quan sát
+  (chấm 4 trạng thái)**, tối đa `len(items)+2` bước; agent tự trả `{"done":true}` khi đủ.
+  Dự phòng: LLM lỗi hoặc chọn id sai ≥2 lần → chạy TUẦN TỰ mục còn lại. Trả thêm khóa
+  `agent_log` = [{thought, action, item, tool, status, evidence}].
+- `analyzer/views.py`: 3 hàm quét (`_noauth_scan`, `_cookie_scan`, `_auth_agent_scan`) +
+  `_run_and_save` nay gọi `run_checklist_agent(context, client=reg.client, prompt=sec_prompt)`
+  thay cho `select_items`+`run_checklist`; payload thêm `agent_log`. (`select_items`/`run_checklist`
+  GIỮ NGUYÊN trong checklist.py, vẫn test được, dùng làm dự phòng/đơn vị.)
+- `analyzer/templates/dashboard.html`: block "Nhật ký AI Agent" (`.agent-log`, trong nhánh
+  `{% if sec_report.report %}`) hiển thị từng bước ReAct, ngay trên bảng Checklist chi tiết.
+- Test: `analyzer/test_checklist.py::RunChecklistAgentTests` (4 test: chọn-rồi-dừng, LLM lỗi→tuần tự,
+  chọn sai→tuần tự, không chạy trùng mục). `test_deepening` cập nhật patch sang `run_checklist_agent`.
+  **103 test pass** (trừ `KaliServerGuardTests` cần Flask trên máy chạy), `manage.py check` sạch.
+- ĐĂNG NHẬP + ĐIỀU HƯỚNG = AI AGENT (đã khôi phục `agent_runner.py`): `_auth_agent_scan` gọi
+  `_agent_login_nav` → `FunctionalAgent.run_auth_security` (Playwright + LLM: đăng nhập theo
+  user/pass, điều hướng tùy ứng theo prompt qua `_semantic_nav`/`_pick_link`), lấy cookie phiên.
+  Agent lỗi/không ra cookie → lùi về `_simple_login` (requests + regex). Bước đăng nhập & điều
+  hướng của agent được ghi vào ĐẦU `agent_log` (tool=browser) → Nhật ký AI Agent hiển thị trọn
+  luồng: Đăng nhập → Điều hướng → chọn/chạy từng mục checklist.
+- `_run_auth_pentest` (trang Dự án) vẫn dùng `_simple_login`. `scripts/benchmark_lab.py` import
+  `agent_runner` → nay chạy lại được (file đã khôi phục).
 
 ## 1. Mục tiêu & yêu cầu tổng thể
 - Hệ thống Django + AI Agent + công cụ Kali Linux để kiểm thử bảo mật web theo **checklist OWASP**, trong lab được phép (DVWA, OWASP Juice Shop).

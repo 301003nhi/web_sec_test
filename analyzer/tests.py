@@ -277,8 +277,7 @@ class ProjectInterfaceTests(TestCase):
             'description': 'Review', 'allowed_hosts': '127.0.0.1\n'})
         project = TestProject.objects.get()
         self.assertRedirects(response, f'/projects/{project.pk}/')
-        self.assertContains(self.client.get(f'/projects/{project.pk}/'), 'Chưa có test case')
-        self.assertContains(self.client.get(f'/projects/{project.pk}/?tab=security'), 'Chạy kiểm thử Kali')
+        self.assertContains(self.client.get(f'/projects/{project.pk}/'), 'Chạy kiểm thử Kali')
         response = self.client.post(f'/projects/{project.pk}/import/', {'nmap_file': upload_file()}, follow=True)
         scan = project.scans.get()
         self.assertEqual(response.redirect_chain, [(f'/scans/{scan.pk}/', 302)])
@@ -302,11 +301,8 @@ class ProjectInterfaceTests(TestCase):
         self.assertEqual(self.client.post(f'/projects/{project.pk}/import/').status_code, 400)
         self.assertFalse(SecurityScan.objects.exists())
 
-    def test_functional_tab_and_finding_display_are_escaped(self):
+    def test_finding_display_is_escaped(self):
         scan = import_nmap_file(upload_file())
-        FunctionalTestCase.objects.create(project=scan.project, name='Login test',
-                                           steps=[{'no': 1, 'action': 'Open login', 'expected': 'Login page'}])
-        self.assertContains(self.client.get(f'/projects/{scan.project_id}/'), 'Login test')
         asset = scan.assets.get()
         finding = SecurityFinding.objects.create(scan=scan, asset=asset,
             service=asset.services.get(port=22), title='Support review', severity='high',
@@ -340,18 +336,6 @@ class ModelAndAdminTests(TestCase):
         project = TestProject(name='Scope', allowed_hosts=' example.com \r\n\n 127.0.0.1 \n192.0.2.0/24\n\t')
         self.assertEqual(project.get_allowed_hosts(), ['example.com', '127.0.0.1', '192.0.2.0/24'])
         self.assertEqual(TestProject(name='Empty').get_allowed_hosts(), [])
-
-    def test_functional_relationships_and_step_order(self):
-        project = TestProject.objects.create(name='Functional')
-        case = FunctionalTestCase.objects.create(project=project, name='Login', steps=[])
-        run = FunctionalTestRun.objects.create(test_case=case)
-        TestStepResult.objects.create(run=run, step_no=2, action='Read result')
-        TestStepResult.objects.create(run=run, step_no=1, action='Open page')
-        self.assertEqual(list(run.steps.values_list('step_no', flat=True)), [1, 2])
-        self.assertEqual(project.test_cases.get(), case)
-        project.delete()
-        self.assertFalse(FunctionalTestRun.objects.exists())
-        self.assertFalse(TestStepResult.objects.exists())
 
     def test_all_models_registered(self):
         for model in (TestProject, FunctionalTestCase, FunctionalTestRun, TestStepResult,

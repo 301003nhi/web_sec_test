@@ -5,7 +5,10 @@ from analyzer.kali.base import guard, blocked, finding, run_tool
 # Dòng tổng kết/nhiễu của nikto — KHÔNG phải phát hiện.
 NIKTO_NOISE = ("requests:", "end time", "start time", "host(s) tested", "target ",
                "no cgi directories", "no banner retrieved", "scan terminated",
-               "items reported", "0 host(s)", "ssl info", "ip address")
+               "items reported", "0 host(s)", "ssl info", "ip address",
+               # Lỗi KHÔNG kết nối được — không phải phát hiện (tránh dương tính giả).
+               "no web server found", "unable to connect", "connection refused",
+               "cannot resolve", "failed to connect")
 
 
 def register(reg, client):

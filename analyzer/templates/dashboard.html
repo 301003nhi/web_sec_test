@@ -1,11 +1,10 @@
 {% extends 'base.html' %}
-{% block title %}Hệ thống Kiểm thử Web bằng AI Agent & MCP{% endblock %}
+{% block title %}Hệ thống Kiểm thử Bảo mật Web{% endblock %}
 {% block content %}
 
 <nav class="tabs" id="dash-tabs" aria-label="Khu vực">
   <a data-pane="project"    class="{% if active_tab == 'project' %}active{% endif %}"><i class="bi bi-folder2-open"></i> Quản lý dự án</a>
-  <a data-pane="functional" class="{% if active_tab == 'functional' %}active{% endif %}"><i class="bi bi-window-stack"></i> Kiểm thử chức năng</a>
-  <a data-pane="security"   class="{% if active_tab == 'security' %}active{% endif %}"><i class="bi bi-shield-exclamation"></i> Trinh sát & Bảo mật</a>
+  <a data-pane="security"   class="{% if active_tab == 'security' %}active{% endif %}"><i class="bi bi-shield-exclamation"></i> Kiểm thử bảo mật</a>
 </nav>
 
 <!-- ============ TAB: QUẢN LÝ DỰ ÁN ============ -->
@@ -34,54 +33,7 @@
   </div>
 </div>
 
-<!-- ============ TAB: KIỂM THỬ CHỨC NĂNG ============ -->
-<div class="pane" data-pane="functional" {% if active_tab != 'functional' %}hidden{% endif %}>
-  <section>
-    <h2><i class="bi bi-robot" style="color:var(--brand)"></i> Agent kiểm thử tự động (Browser MCP)</h2>
-    <p class="muted" style="margin:.1rem 0 1rem">Tác tử LLM tự quan sát trang rồi <strong>click / fill / get_text</strong> theo mục tiêu — đăng nhập, điền form nhiều bước đều được. Kết luận PASS/FAIL được kiểm chứng bằng nội dung thật trên trang, giới hạn theo host.</p>
-    <form method="POST">{% csrf_token %}
-      <input type="hidden" name="action_type" value="run_agent">
-      <label>Target URL</label>
-      <input type="text" name="target_url" value="{{ target_url|default:'http://127.0.0.1:4280/login.php' }}" required>
-      <label>Mục tiêu (mô tả tự nhiên)</label>
-      <textarea name="user_requirement" rows="2" required>{{ user_requirement }}</textarea>
-      <button type="submit" style="margin-top:.8rem"><i class="bi bi-lightning-charge-fill"></i> Chạy Agent tự động</button>
-    </form>
-    {% if agent_mode %}
-    <div class="note {% if agent_status == 'PASS' %}note-ok{% else %}note-bad{% endif %}" style="margin-top:1rem">
-      <i class="bi bi-flag-fill"></i> Kết luận của Agent: <strong>{{ agent_status }}</strong>
-    </div>
-    {% endif %}
-  </section>
-
-  {% if func_results %}
-  <section>
-    <h2><i class="bi bi-journal-check" style="color:var(--ok)"></i> Kết quả thực thi & bằng chứng</h2>
-    {% if saved_run_id %}<div class="note note-info"><i class="bi bi-database-check"></i> Đã lưu lần chạy vào CSDL (Run #{{ saved_run_id }}). Xem tại <code>/admin/</code>.</div>{% endif %}
-    {% if save_error %}<div class="note note-bad"><i class="bi bi-exclamation-triangle"></i> Không lưu được: {{ save_error }}</div>{% endif %}
-    <div class="cols" style="margin-top:.8rem">
-      {% for res in func_results %}
-      <article style="border-top:3px solid {% if res.status == 'PASS' %}var(--ok){% else %}var(--bad){% endif %}">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-bottom:.5rem">
-          <strong>Bước {{ res.step_id }}: {{ res.action }}</strong>
-          <span class="sev {% if res.status == 'PASS' %}sev-Low{% else %}sev-High{% endif %}">{{ res.status }}</span>
-        </div>
-        <p style="margin:.2rem 0"><strong>Thực tế:</strong> {{ res.detail }}</p>
-        <p class="muted" style="margin:.2rem 0"><small><strong>Kỳ vọng:</strong> {{ res.expected }}</small></p>
-        {% if res.evidence %}
-        <div style="border-top:1px solid var(--line);margin-top:.5rem;padding-top:.5rem">
-          <small class="muted" style="font-weight:700"><i class="bi bi-camera"></i> Ảnh bằng chứng</small>
-          <img src="/{{ res.evidence }}" alt="bằng chứng" style="width:100%;border:1px solid var(--line);border-radius:8px;margin-top:.4rem">
-        </div>
-        {% endif %}
-      </article>
-      {% endfor %}
-    </div>
-  </section>
-  {% endif %}
-</div>
-
-<!-- ============ TAB: TRINH SÁT & BẢO MẬT ============ -->
+<!-- ============ TAB: KIỂM THỬ BẢO MẬT ============ -->
 <div class="pane" data-pane="security" {% if active_tab != 'security' %}hidden{% endif %}>
   <section style="border-top:3px solid var(--bad)">
     <h2><i class="bi bi-search" style="color:var(--bad)"></i> Trinh sát THỤ ĐỘNG (chỉ đọc)</h2>
@@ -94,19 +46,51 @@
     </form>
   </section>
 
+  <section style="border-top:3px solid var(--brand)">
+    <h2><i class="bi bi-globe" style="color:var(--brand)"></i> Quét bảo mật KHÔNG cần đăng nhập</h2>
+    <div class="note note-info"><i class="bi bi-info-circle"></i> Chạy <strong>checklist Kali</strong> (nuclei, nikto, sqlmap, dalfox…) trực tiếp trên URL công khai — <strong>không cần tài khoản</strong>. Phù hợp cho site không có đăng nhập hoặc quét bề mặt bên ngoài.</div>
+    <form method="POST" style="margin-top:.8rem">{% csrf_token %}
+      <input type="hidden" name="action_type" value="run_noauth_scan">
+      <label>URL mục tiêu</label>
+      <input type="text" name="noauth_url" value="{{ noauth_url }}" placeholder="http://target-host:port/path" required>
+      <label>Prompt bảo mật — hoặc để trống để quét tất cả</label>
+      <textarea name="sec_prompt" rows="2" placeholder="Vd: Kiểm tra missing headers, known CVE, server misconfiguration">{{ sec_prompt }}</textarea>
+      <label class="chk"><input type="checkbox" name="confirm_authorized"> Tôi xác nhận được phép kiểm thử mục tiêu lab này.</label>
+      <button type="submit" style="margin-top:.8rem;background:var(--brand)"><i class="bi bi-shield-check"></i> Quét không đăng nhập</button>
+    </form>
+  </section>
+
+  <section style="border-top:3px solid var(--brand)">
+    <h2><i class="bi bi-clipboard-data" style="color:var(--brand)"></i> Quét bằng cookie có sẵn</h2>
+    <div class="note note-info"><i class="bi bi-info-circle"></i> Dán <strong>cookie phiên</strong> từ trình duyệt DevTools (Application → Cookies) vào đây. Phù hợp khi đã đăng nhập sẵn hoặc trang dùng SSO/OAuth mà form POST không hỗ trợ.</div>
+    <form method="POST" style="margin-top:.8rem">{% csrf_token %}
+      <input type="hidden" name="action_type" value="run_cookie_scan">
+      <label>URL trang cần quét</label>
+      <input type="text" name="cookie_url" value="{{ cookie_url }}" placeholder="http://target-host:port/page?param=value" required>
+      <label>Cookie (dán nguyên chuỗi từ DevTools)</label>
+      <input type="text" name="cookie_str" value="{{ cookie_str }}" placeholder="session_id=abc123; token=xyz" required>
+      <label>Prompt bảo mật — hoặc để trống để quét tất cả</label>
+      <textarea name="sec_prompt" rows="2" placeholder="Vd: sql injection, xss, missing headers">{{ sec_prompt }}</textarea>
+      <label class="chk"><input type="checkbox" name="confirm_authorized"> Tôi xác nhận được phép kiểm thử mục tiêu lab này.</label>
+      <button type="submit" style="margin-top:.8rem;background:var(--brand)"><i class="bi bi-clipboard-check"></i> Quét bằng cookie</button>
+    </form>
+  </section>
+
   <section>
-    <h2><i class="bi bi-key" style="color:var(--brand)"></i> Kiểm thử bảo mật SAU ĐĂNG NHẬP (prompt)</h2>
-    <div class="note note-info"><i class="bi bi-info-circle"></i> Agent <strong>đăng nhập</strong> → điều hướng tới vùng cần test → chạy <strong>công cụ Kali thật (sqlmap + dalfox)</strong> trên trang sau đăng nhập bằng cookie phiên (tự đặt <code>security=low</code>). Chỉ host nội bộ. <strong>Mẹo:</strong> dán thẳng <em>URL trang có tham số</em> vào ô Prompt để đi thẳng (tin cậy hơn để model tự bấm menu).</div>
+    <h2><i class="bi bi-key" style="color:var(--brand)"></i> Kiểm thử bảo mật SAU ĐĂNG NHẬP</h2>
+    <div class="note note-info"><i class="bi bi-info-circle"></i> Đăng nhập tự động bằng <strong>form POST</strong> → lấy cookie phiên → chạy <strong>công cụ Kali thật</strong> (sqlmap, dalfox, nuclei, nikto, commix) trên trang sau đăng nhập. Chỉ host nội bộ. <strong>Mẹo:</strong> dán thẳng <em>URL trang có tham số</em> vào ô Prompt để quét đúng trang đó.</div>
     <form method="POST" style="margin-top:.8rem">{% csrf_token %}
       <input type="hidden" name="action_type" value="run_auth_scan">
       <label>URL đăng nhập</label>
       <input type="text" name="login_url" value="{{ login_url }}" required>
-      <label>Mục tiêu đăng nhập</label>
-      <textarea name="login_goal" rows="2" required>{{ login_goal }}</textarea>
-      <label>Prompt bảo mật — hoặc dán thẳng URL trang cần quét</label>
-      <textarea name="sec_prompt" rows="2" placeholder="Vd: http://127.0.0.1:4280/vulnerabilities/sqli/?id=1&Submit=Submit  (hoặc: Vào mục SQL Injection)" required>{{ sec_prompt }}</textarea>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:.4rem 0">
+        <div><label>Username</label><input type="text" name="login_user" value="{{ login_user }}" placeholder="username" required></div>
+        <div><label>Password</label><input type="text" name="login_pass" value="{{ login_pass }}" placeholder="password" required></div>
+      </div>
+      <label>Prompt bảo mật — hoặc dán thẳng URL trang cần quét (để trống = quét tất cả)</label>
+      <textarea name="sec_prompt" rows="2" placeholder="Vd: http://target/page?id=1  hoặc: sql injection, xss">{{ sec_prompt }}</textarea>
       <label class="chk"><input type="checkbox" name="confirm_authorized"> Tôi xác nhận được phép kiểm thử mục tiêu lab này.</label>
-      <button type="submit" style="margin-top:.8rem"><i class="bi bi-box-arrow-in-right"></i> Đăng nhập → Điều hướng → Quét</button>
+      <button type="submit" style="margin-top:.8rem"><i class="bi bi-box-arrow-in-right"></i> Đăng nhập → Quét</button>
     </form>
   </section>
 
@@ -140,6 +124,22 @@
     </div>
     {% endwith %}
 
+    {# 2b) Nhật ký AI Agent (ReAct: Suy nghĩ -> Hành động -> Kết quả) #}
+    {% if sec_report.agent_log %}
+    <h3><i class="bi bi-robot" style="color:var(--brand)"></i> Nhật ký AI Agent</h3>
+    <ol class="agent-log">
+      {% for step in sec_report.agent_log %}
+      <li>
+        <div class="ag-think"><span class="ag-tag">Suy nghĩ</span> {{ step.thought }}</div>
+        <div class="ag-act"><span class="ag-tag">Hành động</span> {{ step.action }} <code>{{ step.tool }}</code></div>
+        <div class="ag-obs"><span class="ag-tag">Kết quả</span>
+          <span class="chk chk-{{ step.status }}">{{ step.status }}</span>
+          {{ step.evidence|truncatechars:200 }}</div>
+      </li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+
     {# 3) Checklist chi tiết (4 trạng thái) #}
     <h3><i class="bi bi-list-check" style="color:var(--brand)"></i> Checklist chi tiết</h3>
     <table class="chk-table">
@@ -153,7 +153,22 @@
       </tr>
       {% endfor %}
     </table>
-    {% if sec_report.scan_detail_url %}<p style="margin:.2rem 0 .6rem"><a href="{{ sec_report.scan_detail_url }}"><i class="bi bi-database-check"></i> Đã lưu DB — xem chi tiết scan #{{ sec_report.scan_id }}</a></p>{% endif %}
+    {% if sec_report.cve_stats %}{% with cve=sec_report.cve_stats %}
+    <h3><i class="bi bi-shield-lock" style="color:var(--brand)"></i> CVE theo phiên bản (RAG + nuclei)</h3>
+    {% if cve.error %}
+    <p class="muted"><i class="bi bi-exclamation-circle"></i> RAG không chạy được: {{ cve.error }}</p>
+    {% else %}
+    <div class="metric-row">
+      <div class="metric-card"><div class="metric-num">{{ cve.services }}</div><div class="metric-label">Dịch vụ nhận diện</div></div>
+      <div class="metric-card"><div class="metric-num" style="color:var(--bad)">{{ cve.total_cve }}</div><div class="metric-label">CVE khớp (RAG)</div></div>
+      <div class="metric-card"><div class="metric-num" style="color:var(--brand)">{{ cve.verified }}</div><div class="metric-label">nuclei xác nhận</div></div>
+    </div>
+    {% if cve.total_cve == 0 %}<p class="muted">Không khớp CVE nào trong CSDL RAG theo phiên bản nhận diện được.</p>{% endif %}
+    {% endif %}
+    {% endwith %}{% endif %}
+
+    {% if sec_report.scan_detail_url %}<p style="margin:.2rem 0 .6rem"><a href="{{ sec_report.scan_detail_url }}"><i class="bi bi-database-check"></i> Đã lưu DB — xem chi tiết scan #{{ sec_report.scan_id }}</a>
+      &nbsp;·&nbsp; <a href="{% url 'scan_report_md' sec_report.scan_id %}"><i class="bi bi-file-earmark-arrow-down"></i> Tải báo cáo (.md)</a></p>{% endif %}
     {% if sec_report.save_error %}<p class="muted"><i class="bi bi-exclamation-circle"></i> Không lưu được DB: {{ sec_report.save_error }}</p>{% endif %}
 
     {# 4) Phát hiện & khuyến nghị khắc phục #}
@@ -212,6 +227,10 @@ form p{margin:.2rem 0 .6rem}
 .chk-table th,.chk-table td{border:1px solid var(--line);padding:.4rem .55rem;text-align:left;vertical-align:top}
 .chk-table th{background:rgba(10,17,32,.6)}
 .chk{font-weight:700;white-space:nowrap}
+.agent-log{margin:.3rem 0 .8rem;padding-left:1.4rem;font-size:.9rem}
+.agent-log li{margin:.35rem 0;padding:.5rem .7rem;background:rgba(10,17,32,.6);border:1px solid var(--line);border-radius:10px}
+.agent-log .ag-think,.agent-log .ag-act,.agent-log .ag-obs{margin:.15rem 0}
+.agent-log .ag-tag{display:inline-block;min-width:74px;font-size:.72rem;font-weight:700;letter-spacing:.3px;color:var(--brand)}
 .chk-DETECTED{color:#ef4444}
 .chk-NOT_DETECTED{color:#34d399}
 .chk-INSUFFICIENT_EVIDENCE{color:#fbbf24}

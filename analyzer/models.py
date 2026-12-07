@@ -123,6 +123,9 @@ class SecurityScan(models.Model):
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # Dữ liệu báo cáo đã tổng hợp lúc quét (ai_analysis/agent_log/cve_stats) để
+    # xuất .md TỨC THÌ, không phải gọi lại LLM mỗi lần tải.
+    report_data = models.JSONField(default=dict, blank=True, verbose_name="Dữ liệu báo cáo")
 
     class Meta:
         ordering = ["-created_at"]

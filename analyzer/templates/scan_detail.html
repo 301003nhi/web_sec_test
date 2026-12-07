@@ -4,7 +4,10 @@
 <p><a href="{% url 'project_detail' scan.project_id %}?tab=security">{{ scan.project.name }} / Security</a></p>
 <h1>Scan #{{ scan.pk }} — {{ scan.target }}</h1>
 <p>Trạng thái: {{ scan.status }} · Phương thức: {{ scan.scan_method }}</p>
-<form method="post" action="{% url 'scan_analyze' scan.pk %}">{% csrf_token %}<button>Đánh giá rủi ro bằng AI</button></form>
+<p style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap">
+  <form method="post" action="{% url 'scan_analyze' scan.pk %}" style="margin:0">{% csrf_token %}<button>Đánh giá rủi ro bằng AI</button></form>
+  {% if scan.checklist_results.all %}<a href="{% url 'scan_report_md' scan.pk %}"><i class="bi bi-file-earmark-arrow-down"></i> Tải báo cáo (.md)</a>{% endif %}
+</p>
 {% if scan.checklist_results.all %}
 <section>
   <h2><i class="bi bi-list-check"></i> Checklist bảo mật sau đăng nhập</h2>

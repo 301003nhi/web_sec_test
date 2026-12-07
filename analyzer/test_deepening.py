@@ -296,139 +296,69 @@ class ExploitLoadTests(SimpleTestCase):
         self.assertFalse(_alive(FakeClient(stdout="000"), "http://127.0.0.1/"))
 
 
-class AuthCookieTests(SimpleTestCase):
-    def test_cookies_to_header_basic_and_dedup(self):
-        from analyzer.agent_runner import cookies_to_header
-        s = cookies_to_header([
-            {"name": "PHPSESSID", "value": "abc", "domain": "127.0.0.1"},
-            {"name": "security", "value": "low", "domain": "127.0.0.1"},
-            {"name": "PHPSESSID", "value": "xyz", "domain": "127.0.0.1"},
-        ])
-        self.assertIn("security=low", s)
-        self.assertIn("PHPSESSID=xyz", s)   # cookie sau thắng
-        self.assertNotIn("abc", s)
-
-    def test_cookies_to_header_host_filter(self):
-        from analyzer.agent_runner import cookies_to_header
-        s = cookies_to_header([
-            {"name": "a", "value": "1", "domain": "127.0.0.1"},
-            {"name": "b", "value": "2", "domain": "evil.com"},
-        ], url="http://127.0.0.1:3000/x")
-        self.assertIn("a=1", s)
-        self.assertNotIn("b=2", s)          # khác host -> loại
-
-    def test_cookies_to_header_skips_empty_name(self):
-        from analyzer.agent_runner import cookies_to_header
-        self.assertEqual(cookies_to_header([{"name": "", "value": "x"}]), "")
-
-
 class AuthPentestGlueTests(SimpleTestCase):
-    def test_auth_pentest_builds_cookie_and_calls_pipeline(self):
+    def test_auth_pentest_builds_cookie_and_calls_checklist(self):
         from unittest import mock
         import analyzer.views as views
-        agent = mock.Mock()
-        agent.run_auth_security.return_value = (
-            {"status": "PASS"}, {"status": "PASS"},
-            "http://127.0.0.1:4280/vulnerabilities/sqli/",
-            [{"name": "PHPSESSID", "value": "s1", "domain": "127.0.0.1"},
-             {"name": "security", "value": "low", "domain": "127.0.0.1"}])
-        with mock.patch("analyzer.agent_runner.FunctionalAgent", return_value=agent), \
+        login_ret = (True, "PHPSESSID=s1; security=low",
+                     "http://127.0.0.1:4280/vulnerabilities/sqli/", "ok")
+        with mock.patch("analyzer.views._simple_login", return_value=login_ret), \
              mock.patch("analyzer.views._run_and_save", return_value={"ok": True}) as m:
             payload = views._run_auth_pentest(
                 project=None, login_url="http://127.0.0.1:4280/login.php",
-                login_goal="login admin/password", sec_prompt="vào mục SQL Injection",
-                target="127.0.0.1", url=None, mode="pipeline")
+                login_user="admin", login_pass="password",
+                sec_prompt="vào mục SQL Injection",
+                target="127.0.0.1", url=None, mode="checklist")
         args, _ = m.call_args
-        # args: (project, target, scan_url, cookie, mode)
-        self.assertEqual(args[2], "http://127.0.0.1:4280/vulnerabilities/sqli/")  # scan_url = auth_url
+        self.assertEqual(args[2], "http://127.0.0.1:4280/vulnerabilities/sqli/")
         self.assertIn("PHPSESSID=s1", args[3])
         self.assertIn("security=low", args[3])
-        self.assertEqual(payload["auth"]["login_status"], "PASS")
-        self.assertEqual(payload["auth"]["cookies"], 2)
+        self.assertTrue(payload["auth"]["login_ok"])
+        self.assertEqual(payload["auth"]["n_cookies"], 2)
 
     def test_auth_pentest_prefers_explicit_url(self):
         from unittest import mock
         import analyzer.views as views
-        agent = mock.Mock()
-        agent.run_auth_security.return_value = (
-            {"status": "PASS"}, {"status": "FAIL"}, "http://127.0.0.1:4280/home", [])
-        with mock.patch("analyzer.agent_runner.FunctionalAgent", return_value=agent), \
+        login_ret = (True, "PHPSESSID=s1",
+                     "http://127.0.0.1:4280/home", "ok")
+        with mock.patch("analyzer.views._simple_login", return_value=login_ret), \
              mock.patch("analyzer.views._run_and_save", return_value={"ok": True}) as m:
             views._run_auth_pentest(
                 project=None, login_url="http://127.0.0.1:4280/login.php",
-                login_goal="x", sec_prompt="y",
+                login_user="admin", login_pass="password",
+                sec_prompt="y",
                 target="127.0.0.1", url="http://127.0.0.1:4280/vulnerabilities/sqli/",
-                mode="pipeline")
+                mode="checklist")
         args, _ = m.call_args
-        self.assertEqual(args[2], "http://127.0.0.1:4280/vulnerabilities/sqli/")  # URL chỉ định thắng
+        self.assertEqual(args[2], "http://127.0.0.1:4280/vulnerabilities/sqli/")
 
-    def test_auth_pentest_maps_nav_url_to_login_host_and_sets_sec_cookie(self):
+    def test_auth_pentest_sec_cookie_forwarded(self):
         from unittest import mock
         import analyzer.views as views
-        agent = mock.Mock()
-        agent.run_auth_security.return_value = (
-            {"status": "PASS"}, {"status": "PASS"}, "http://127.0.0.1:4280/x", [])
-        with mock.patch("analyzer.agent_runner.FunctionalAgent", return_value=agent), \
+        login_ret = (True, "PHPSESSID=s1; security=low",
+                     "http://127.0.0.1:4280/x", "ok")
+        with mock.patch("analyzer.views._simple_login", return_value=login_ret) as m_login, \
              mock.patch("analyzer.views._run_and_save", return_value={"ok": True}):
             payload = views._run_auth_pentest(
                 project=None, login_url="http://127.0.0.1:4280/login.php",
-                login_goal="x", sec_prompt="y", target="192.168.85.1",
-                # Trang quét nằm trên host Kali, nhưng agent phải mở trên host đăng nhập:
-                url="http://192.168.85.1:4280/vulnerabilities/sqli/?id=1&Submit=Submit",
-                mode="pipeline", sec_cookie="security=low")
-        _, kw = agent.run_auth_security.call_args
-        self.assertEqual(kw["nav_url"],
-                         "http://127.0.0.1:4280/vulnerabilities/sqli/?id=1&Submit=Submit")
-        self.assertEqual(kw["set_cookies"], {"security": "low"})
-        # nav=PASS trên trang gated -> coi là đã xác thực dù self-verdict login=PASS/FAIL.
-        self.assertTrue(payload["auth"]["authenticated"])
+                login_user="admin", login_pass="password",
+                sec_prompt="y", target="127.0.0.1", url=None,
+                mode="checklist", sec_cookie="security=low")
+        _, kw = m_login.call_args
+        self.assertEqual(kw["extra_cookies"], {"security": "low"})
+        self.assertEqual(payload["auth"]["sec_cookie"], "security=low")
 
-    def test_authenticated_false_when_nav_fail(self):
+    def test_login_failure_returns_error(self):
         from unittest import mock
         import analyzer.views as views
-        agent = mock.Mock()
-        agent.run_auth_security.return_value = (
-            {"status": "PASS"}, {"status": "FAIL"}, "http://127.0.0.1:4280/login.php", [])
-        with mock.patch("analyzer.agent_runner.FunctionalAgent", return_value=agent), \
-             mock.patch("analyzer.views._run_and_save", return_value={"ok": True}):
+        login_ret = (False, "", "http://127.0.0.1:4280/login.php", "wrong password")
+        with mock.patch("analyzer.views._simple_login", return_value=login_ret):
             payload = views._run_auth_pentest(
                 project=None, login_url="http://127.0.0.1:4280/login.php",
-                login_goal="x", sec_prompt="y", target="192.168.85.1",
-                url="http://192.168.85.1:4280/vulnerabilities/sqli/", mode="pipeline")
-        self.assertFalse(payload["auth"]["authenticated"])
-
-
-class LoginVerifyTests(SimpleTestCase):
-    """_login_ok: kiểm chứng khách quan đã đăng nhập (độc lập self-verdict model)."""
-
-    def _run(self, cur_url, body="", title=""):
-        import asyncio
-        from unittest import mock
-        import analyzer.agent_runner as ar
-        agent = ar.FunctionalAgent(ollama_model="m", ollama_url="u", allowed_hosts=["127.0.0.1"])
-
-        async def cur(_s): return {"ok": True, "data": {"url": cur_url}}
-        async def gtext(_s, _r=""): return {"ok": True, "data": {"text": body}}
-        async def insp(_s): return {"ok": True, "data": {"title": title}}
-        fake = mock.Mock()
-        fake.get_current_url = cur; fake.get_text = gtext; fake.inspect_page = insp
-        with mock.patch.object(ar, "tools", fake):
-            return asyncio.run(agent._login_ok(object(), "http://127.0.0.1:4280/login.php"))
-
-    def test_left_login_page(self):
-        ok, why = self._run("http://127.0.0.1:4280/index.php")
-        self.assertTrue(ok)
-        self.assertIn("rời trang", why)
-
-    def test_auth_hint_in_body_even_if_same_url(self):
-        ok, why = self._run("http://127.0.0.1:4280/login.php", body="... Logout ...")
-        self.assertTrue(ok)
-        self.assertIn("logout", why.lower())
-
-    def test_still_on_login_no_hint(self):
-        ok, why = self._run("http://127.0.0.1:4280/login.php",
-                            body="Username Password Login failed")
-        self.assertFalse(ok)
+                login_user="admin", login_pass="bad",
+                sec_prompt="y", target="127.0.0.1", url=None, mode="checklist")
+        self.assertFalse(payload["ok"])
+        self.assertIn("thất bại", payload["error"])
 
 
 class AuthAgentScanKaliTests(SimpleTestCase):
@@ -482,11 +412,6 @@ class AuthAgentScanKaliTests(SimpleTestCase):
     def test_auth_agent_scan_runs_checklist(self):
         from unittest import mock
         import analyzer.views as views
-        agent = mock.Mock()
-        agent.run_auth_security.return_value = (
-            {"status": "PASS", "status_source": "objective"}, {"status": "PASS"},
-            "http://127.0.0.1:4280/vulnerabilities/sqli/?id=1&Submit=Submit",
-            [{"name": "PHPSESSID", "value": "s1", "domain": "127.0.0.1"}])
         reg = mock.Mock()
         reg.client.health.return_value = {"status": "ok"}
         fake_ctx = mock.Mock()
@@ -497,21 +422,23 @@ class AuthAgentScanKaliTests(SimpleTestCase):
              "command": "", "raw": "", "recommendation": "Dùng prepared statements."}],
             "summary": {"total": 1, "DETECTED": 1, "NOT_DETECTED": 0,
                         "INSUFFICIENT_EVIDENCE": 0, "EXECUTION_ERROR": 0}}
-        with mock.patch("analyzer.agent_runner.FunctionalAgent", return_value=agent), \
+        login_ret = (True, "PHPSESSID=s1; security=low",
+                     "http://127.0.0.1:4280/vulnerabilities/sqli/?id=1&Submit=Submit", "")
+        with mock.patch("analyzer.views._agent_login_nav", return_value=None), \
+             mock.patch("analyzer.views._simple_login", return_value=login_ret), \
              mock.patch("analyzer.kali.build_registry", return_value=reg), \
              mock.patch("analyzer.kali.checklist.build_context", return_value=fake_ctx) as bc, \
-             mock.patch("analyzer.kali.checklist.select_items", return_value=[]) as si, \
-             mock.patch("analyzer.kali.checklist.run_checklist", return_value=checklist) as rc:
-            rep = views._auth_agent_scan("http://127.0.0.1:4280/login.php", "login", "vào SQLi")
-        # build_context nhắm host Kali vào được (map theo cổng) + cookie phiên.
+             mock.patch("analyzer.kali.checklist.detect_services", return_value=[]), \
+             mock.patch("analyzer.kali.checklist.ai_analyze_results", return_value=""), \
+             mock.patch("analyzer.kali.checklist.run_checklist_agent", return_value=checklist) as rc:
+            rep = views._auth_agent_scan("http://127.0.0.1:4280/login.php",
+                                         "admin", "password", "vào SQLi")
         self.assertTrue(bc.call_args.kwargs["url"].startswith("http://192.168.85.1:4280/"))
         self.assertIn("PHPSESSID=s1", bc.call_args.kwargs["cookie"])
-        # Trang sau điều hướng có ?param -> seed vào param_urls (prompt mô tả vẫn quét được).
         self.assertIn("http://192.168.85.1:4280/vulnerabilities/sqli/?id=1&Submit=Submit",
                       fake_ctx.param_urls)
-        # AI chọn mục rồi run_checklist chấm; không chạy sqlmap/dalfox TRÙNG ngoài checklist.
-        si.assert_called_once()
         rc.assert_called_once()
+        self.assertEqual(rc.call_args.kwargs.get("prompt"), "vào SQLi")
         self.assertEqual(rep["summary"]["DETECTED"], 1)
         self.assertTrue(any(it["status"] == "DETECTED" for it in rep["checklist"]))
         self.assertTrue(any(f["cve"] == "CHK-SQLMAP" for f in rep["findings"]))
@@ -520,20 +447,77 @@ class AuthAgentScanKaliTests(SimpleTestCase):
     def test_auth_agent_scan_falls_back_when_kali_down(self):
         from unittest import mock
         import analyzer.views as views
-        agent = mock.Mock()
-        agent.run_auth_security.return_value = (
-            {"status": "PASS"}, {"status": "FAIL"},
-            "http://127.0.0.1:4280/vulnerabilities/sqli/", [])
         reg = mock.Mock()
         reg.client.health.return_value = {"error": "connection refused"}
         reg.client.base_url = "http://192.168.56.10:5000"
-        with mock.patch("analyzer.agent_runner.FunctionalAgent", return_value=agent), \
-             mock.patch("analyzer.kali.build_registry", return_value=reg), \
-             mock.patch("analyzer.active_scan.ActiveScanner") as AS:
-            AS.return_value.scan_page.return_value = {"ai_summary": "benign", "findings": []}
-            rep = views._auth_agent_scan("http://127.0.0.1:4280/login.php", "login", "x")
+        login_ret = (True, "PHPSESSID=s1; security=low",
+                     "http://127.0.0.1:4280/vulnerabilities/sqli/", "")
+        with mock.patch("analyzer.views._agent_login_nav", return_value=None), \
+             mock.patch("analyzer.views._simple_login", return_value=login_ret), \
+             mock.patch("analyzer.kali.build_registry", return_value=reg):
+            rep = views._auth_agent_scan("http://127.0.0.1:4280/login.php",
+                                         "admin", "password", "x")
         reg.call.assert_not_called()
         self.assertIn("KHÔNG kết nối được Kali", rep["ai_summary"])
+
+
+class MarkdownReportTests(SimpleTestCase):
+    """Xuất báo cáo .md từ scan checklist (AI tổng hợp bị mock để không gọi LLM)."""
+
+    def test_build_report_sections(self):
+        from types import SimpleNamespace as NS
+        from unittest import mock
+        from django.utils import timezone
+        import analyzer.report_md as rm
+
+        rows = [
+            NS(item_id='sqli', item_name='SQL Injection', owasp='A03', tool='sqlmap',
+               status='DETECTED', evidence='param id dính SQLi', command='sqlmap -u ...',
+               recommendation='Dùng prepared statements'),
+            NS(item_id='known_vulns', item_name='CVE', owasp='A06', tool='nuclei',
+               status='NOT_DETECTED', evidence='không khớp', command='', recommendation='vá'),
+        ]
+
+        class QS(list):
+            def all(self):
+                return list(self)
+
+        scan = NS(pk=99, target='127.0.0.1', scan_method='checklist-auth',
+                  finished_at=None, created_at=timezone.now(),
+                  checklist_results=QS(rows),
+                  findings=mock.Mock(**{'filter.return_value': []}),
+                  report_data={'ai_analysis': 'ĐÁNH GIÁ AI',
+                               'agent_log': [{'action': 'Chạy sqlmap', 'status': 'DETECTED',
+                                              'thought': 'kiểm SQLi', 'evidence': 'param id'}],
+                               'cve_stats': None},
+                  get_status_display=lambda: 'Hoàn tất')
+
+        md = rm.build_markdown_report(scan)
+
+        self.assertIn('Scan #99', md)
+        self.assertIn('Nhật ký AI Agent', md)
+        self.assertIn('Mức rủi ro tổng thể:** **CAO', md)   # sqli DETECTED -> CAO
+        self.assertIn('| SQL Injection |', md)
+        self.assertIn('ĐÁNH GIÁ AI', md)
+        self.assertIn('Phát hiện & khuyến nghị', md)
+
+    def test_no_detected_is_low_risk(self):
+        from types import SimpleNamespace as NS
+        from unittest import mock
+        from django.utils import timezone
+        import analyzer.report_md as rm
+        rows = [NS(item_id='known_vulns', item_name='CVE', owasp='A06', tool='nuclei',
+                   status='NOT_DETECTED', evidence='', command='', recommendation='')]
+
+        class QS(list):
+            def all(self):
+                return list(self)
+        scan = NS(pk=1, target='127.0.0.1', scan_method='checklist-noauth',
+                  finished_at=None, created_at=timezone.now(), checklist_results=QS(rows),
+                  findings=mock.Mock(**{'filter.return_value': []}),
+                  report_data={}, get_status_display=lambda: 'Hoàn tất')
+        md = rm.build_markdown_report(scan)
+        self.assertIn('Mức rủi ro tổng thể:** **THẤP', md)
 
 
 class ParseCookiePairsTests(SimpleTestCase):
