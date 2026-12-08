@@ -66,10 +66,13 @@ def _finding(tool, severity, title, description, recommendation=""):
 
 
 def _guard_or_raise(tool: str, target: str):
-    if not _is_lab_host(target):
+    # Thống nhất với run_command: dùng CHUNG allowlist _is_allowed_target
+    # (loopback/localhost luôn cho; IP private chỉ khi có trong KALI_ALLOWED_TARGETS;
+    # IP public và host không hợp lệ đều bị từ chối).
+    if not _is_allowed_target(_host(target)):
         raise ValueError(
-            f"[{tool}] Từ chối: '{target}' không phải host nội bộ. "
-            "Chỉ cho phép loopback/IP private.")
+            f"[{tool}] Từ chối: '{target}' ngoài phạm vi lab "
+            "(chỉ loopback/localhost hoặc IP private có trong KALI_ALLOWED_TARGETS).")
 
 
 # ---------------------------------------------------------------------------
